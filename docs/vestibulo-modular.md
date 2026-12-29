@@ -2,6 +2,12 @@
 
 En Inicio, elige una de las salas habilitadas en [la instalación](instalaciones-modulares.md). Cada módulo usa la arquitectura de Hello. Al entrar encontrarás la bienvenida en el atril de la izquierda y tres esferas en los pedestales originales. La placa junto a cada puerta indica el número y el destino de la esfera correspondiente.
 
+## Accesos de Inicio
+
+Cada [imagen de módulo](portadas-modulos.md) abre su sala. Pulsa los tres puntos de la tarjeta para elegir directamente una actividad. **Industria y logística** reúne Bodega y Modo juego. **Turismo y patrimonio** reúne Escáner 3D, Sala principal y los recorridos. En pantalla también puedes acceder a estas opciones desde el menú de la sala correspondiente. El escáner pide permiso para usar la cámara al activarla. El modo juego requiere una cuenta de Studio.
+
+En la parte superior encontrarás **Modo editor** y el acceso a tu espacio de trabajo. **Ver galería** abre el catálogo de escenarios disponibles en la instalación.
+
 ## Guía de estaciones
 
 Acércate al atril o selecciona **Guía de estaciones** en el menú del módulo de la demostración. En el visor también puedes abrirla desde el menú de realidad virtual. Pulsa el nombre de una actividad para consultar su ficha. **Entrar** abre esa estación e **Inicio** recupera la bienvenida y el acceso a **Sala grupal**. También puedes entrar directamente por una puerta o esfera.

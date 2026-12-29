@@ -44,6 +44,8 @@ export function planDistribution(root,ids) {
 // runtime still owns its own shared geometry, materials and panorama loader.
 export function publicFile(name,selected) {
   const has=id=>selected.some(row=>row.id===id);
+  if(name==='cover.jpg')return has('sector.logistics-industrial');
+  if(name.startsWith('covers/'))return selected.some(row=>name==='covers/'+row.lobby+'.jpg');
   if(!has('sector.logistics-industrial') &&
     /^(?:demo-scene\.js|industrial-area-light-data\.js|modules\/logistica-industrial\/assets\/(?:study|wms|robot-pilot)\/|projects\/smarttwin\/(?:scenes|previews)\/vr-robot-dispatch\.)/.test(name))return false;
   if(!has('sector.tourism') &&
@@ -141,7 +143,7 @@ export function distribute(ids,root=REPOSITORY,{studio=false}={}) {
   }
   config+='\nwindow.SMARTTWIN_PUBLIC_VIEWER_CONFIG=Object.freeze({...window.SMARTTWIN_PUBLIC_VIEWER_CONFIG,modules:'+JSON.stringify(selected)+'});\n';
   html=html.replace(/config\.js\?v=[a-f0-9]+/,'config.js?v='+hash(config).slice(0,16))
-    .replace(/<img [^>]*src="(projects\/smarttwin\/previews\/[^"?]+)[^"]*"[^>]*>/g,(tag,name)=>publicFile(name,selected)?tag:'');
+    .replace(/<img [^>]*src="(projects\/smarttwin\/previews\/[^"?]+|covers\/[^"?]+|cover\.jpg)[^"]*"[^>]*>/g,(tag,name)=>publicFile(name,selected)?tag:'');
   publish('config.js',config);publish('index.html',html);
   const scenes=baseline.scenes.filter(id=>id==='original-hall'||selected.some(row=>row.scenes.includes(id)));
   write(site,'publication.json',json({...baseline,scenes,files}));

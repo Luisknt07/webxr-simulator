@@ -75,6 +75,10 @@ function openAccess(purpose) {
   }
   accessDialog.querySelector('h2').textContent=purpose==='rooms'?'Sala grupal':'Tu espacio de trabajo privado';
   accessDialog.querySelector('p').textContent=purpose==='rooms'?'Crea una sesión o únete con un código desde el servidor de SMART-TWIN de tu institución. Abre su dirección e inicia sesión para compartir el escenario y conversar con tu grupo.':'La demostración está abierta a todos. Para explorar más escenarios, crear y guardar proyectos, abre el servidor privado de tu organización. Solicita la dirección a su administrador.';
+  if (purpose === 'game') {
+    accessDialog.querySelector('h2').textContent='Modo juego';
+    accessDialog.querySelector('p').textContent='Entra a Studio con tu cuenta para practicar los procesos de CEDI y Smart Factory de Industria y logística.';
+  }
   if (purpose === 'edit') {
     accessDialog.querySelector('h2').textContent = 'Editar escenario';
     accessDialog.querySelector('p').textContent = 'Abre el servidor de SMART-TWIN de tu organización e inicia sesión con una cuenta de edición. Con Editar escenario puedes abrir el original disponible en tu espacio.';
@@ -126,11 +130,9 @@ function showTours(screen){
     const link=byId('explore-'+row.id);
     if(link)link.hidden=!available(row.id) || !!row.feature && sceneFeatures[row.feature]===false;
   }
-  for(const id of ['explore-warehouse','explore-scenes'])byId(id).hidden=!available('industria');
-  for(const id of ['explore-demo','explore-scanner'])byId(id).hidden=!available('turismo');
-  document.querySelector('.home-shortcuts').hidden=!available('industria')&&!available('turismo');
-  document.querySelector('.welcome-demos').classList.toggle('solo',installed?.length===1);
-  document.body.classList.toggle('sector-only',!available('industria'));
+  const count=lobbies.filter(row=>!byId('explore-'+row.id).hidden).length;
+  byId('no-modules').hidden=count>0;
+  document.querySelector('.welcome-demos').setAttribute('data-count',count);
   const host=document.querySelector('#'+screen+' .tour-picks');
   if(!host)return;
   host.hidden=!available('turismo') || sceneFeatures?.tour360===false;
@@ -189,6 +191,11 @@ async function start(isCurrent, id = PUBLIC_SCENE_ID, profile) {
     }
     return await startDemo({configuration, snapshot, notice, profile, travel, warehouseFromLobby, openRooms: () => openRooms(id), openEditor, getVoiceUserId: () => accountUserId, onBrowser(browser) {
       browser.context.installedModules=installed;
+      browser.context.openModuleTool=tool=>{
+        if(captureSession.current?.capture.getState().recording)return notice('Detén la grabación antes de cambiar de herramienta.');
+        if(tool==='game')return practiceURL?window.location.assign(practiceURL):openAccess('game');
+        if(tool==='scanner')window.location.hash='#escaner';
+      };
       browser.context.sceneFeaturePolicy = sceneFeatures;
       browser.context.publicSceneId = id;
       browser.context.publicCaptureSession = captureSession;
@@ -261,18 +268,69 @@ try {
   });
   window.smartTwinGallery = Object.freeze({getStats: () => ({...gallery.getStats(), screen: navigation.getStats().screen}), ready: gallery.ready});
   const follow = action => Promise.resolve(action()).catch(fail);
-  for (const {id} of lobbies) {
-    byId('explore-'+id).addEventListener('click', () => follow(() => navigation.openDemo(PUBLIC_SCENE_ID,id)));
+  const options=byId('sector-options');
+  const closeOptions=()=>{if(options.open)options.close();};
+  let chosen;
+  function openOptions(profile) {
+    chosen=profile;
+    byId('sector-title').textContent=profile?.heading || 'Cómo empezar';
+    byId('sector-guide').textContent=profile?.subtitle || 'Puedes explorar las salas sin iniciar sesión.';
+    byId('welcome-steps').hidden=!!profile;
+    byId('sector-start').hidden=!profile;
+    for(const group of options.querySelectorAll('[data-tools]'))group.hidden=group.dataset.tools!==profile?.id;
+    const list=byId('sector-activities');
+    list.replaceChildren();
+    for(const item of profile?.activities || []){
+      if(item.tool==='warehouse' || item.feature && sceneFeatures[item.feature]===false)continue;
+      const link=document.createElement('button');
+      link.type='button';
+      link.textContent=item.title;
+      if(item.detail){
+        const detail=document.createElement('small');
+        detail.textContent=item.detail;
+        link.append(detail);
+      }
+      link.dataset.activity=item.id;
+      link.onclick=()=>follow(async()=>{
+        closeOptions();
+        if(await navigation.openDemo(PUBLIC_SCENE_ID,profile.id)){
+          await activeBrowser?.context.hallModules?.visit(item.id);
+        }
+      });
+      list.append(link);
+    }
+    options.showModal();
   }
-  byId('explore-demo').addEventListener('click', () => follow(() => navigation.openDemo()));
-  byId('explore-warehouse').addEventListener('click', () => follow(() => navigation.openDemo('vr-robot-dispatch')));
+  options.addEventListener('click',event=>{
+    if(event.target!==options)return;
+    const rect=options.getBoundingClientRect();
+    if(event.clientX<rect.left || event.clientX>rect.right || event.clientY<rect.top || event.clientY>rect.bottom)closeOptions();
+  });
+  byId('welcome-help').addEventListener('click',()=>openOptions());
+  byId('enter-lobby').addEventListener('click',()=>{closeOptions();byId('explore-'+chosen.id).click();});
+  for(const profile of lobbies){
+    const button=byId('explore-'+profile.id);
+    button.addEventListener('click',()=>follow(()=>navigation.openDemo(PUBLIC_SCENE_ID,profile.id)));
+    button.parentElement?.querySelector('.sector-more')?.addEventListener('click',()=>openOptions(profile));
+  }
+  byId('explore-scanner').addEventListener('click',closeOptions);
+  byId('explore-demo').addEventListener('click',()=>{closeOptions();return follow(()=>navigation.openDemo());});
+  byId('explore-warehouse').addEventListener('click',()=>{
+    closeOptions();
+    warehouseFromLobby=!accountUserId;
+    return follow(()=>navigation.openDemo('vr-robot-dispatch'));
+  });
   byId('demo-gallery').addEventListener('click', () => follow(() => navigation.gallery()));
-  byId('explore-scenes').addEventListener('click', () => practiceURL?window.location.assign(practiceURL):follow(() => navigation.gallery()));
+  byId('explore-scenes').addEventListener('click',()=>{
+    closeOptions();
+    if(practiceURL)window.location.assign(practiceURL);
+    else openAccess('game');
+  });
   byId('back-scenes').addEventListener('click', () => follow(() => navigation.gallery()));
   byId('home-link').addEventListener('click', () => follow(() => navigation.home()));
   const brand = document.querySelector('.viewer-brand');
   if (brand) brand.addEventListener('click', event => {event.preventDefault(); follow(() => navigation.home());});
-  // The scanner lives on the welcome screen. Never resolve it as a Studio
+  // The Tourism scanner owns the camera after leaving WebGL. Never resolve it as a Studio
   // project, even with an active session or on a direct GitHub Pages link.
   let scanner;
   function closeScanner() {
@@ -280,6 +338,7 @@ try {
     scanner = null;
   }
   async function route(initial) {
+    closeOptions();
     const hash = window.location.hash;
     if (hash !== '#escaner') {
       closeScanner();
@@ -287,14 +346,23 @@ try {
     }
     await gallery.ready;
     if(window.location.hash!==hash)return;
-    if(!available('turismo'))return navigation.home({history:'replace'});
+    if(!available('turismo') || sceneFeatures.tour360===false)return navigation.home({history:'replace'});
     if (scanner) return; // popstate and hashchange can describe the same visit
+    const fromLobby=activeBrowser?.context.hallModules?.profile?.id==='turismo';
     const session = scanner = new AbortController();
     const exit = () => {
       if (session.signal.aborted) return;
       closeScanner();
-      navigation.home({history: 'replace'});
-      byId('explore-scanner').focus({preventScroll: true});
+      if(fromLobby){
+        window.history.replaceState(window.history.state,'','#demostracion/turismo');
+        follow(()=>navigation.openDemo(PUBLIC_SCENE_ID,'turismo'));
+      }
+      else follow(async()=>{
+        if(await navigation.home({history:'replace'})){
+          byId('explore-turismo').focus({preventScroll:true});
+          openOptions(lobbies.find(row=>row.id==='turismo'));
+        }
+      });
     };
     try {
       await navigation.home({history: 'none'});

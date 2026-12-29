@@ -10,6 +10,9 @@ const {verifyPublic} = require(path.join(ROOT, 'tooling/deploy/verify-public.cjs
 const arg = name => {const index = process.argv.indexOf(name); return index < 0 ? null : process.argv[index + 1];};
 const digest = value => createHash('sha256').update(value).digest('hex');
 async function clickVisible(browser, selector) {
+  const sector={'#explore-scanner':'turismo','#explore-warehouse':'industria'}[selector];
+  if(sector && !await browser.evaluate('document.getElementById("sector-options").open'))
+    await clickVisible(browser,'[data-sector="'+sector+'"] .sector-more');
   const point = await browser.call(selector => {
     const element = document.querySelector(selector); if (!element) throw Error('Missing control: ' + selector);
     element.scrollIntoView({block:'center', inline:'nearest', behavior:'instant'});
@@ -767,31 +770,33 @@ async function run() {
       await b.send('Page.navigate', {url: fixture.origin + '/webxr-simulator/'});
       await b.until(() => b.evaluate('!!window.smartTwinGallery&&!document.getElementById("welcome").hidden&&document.getElementById("scene-grid").getAttribute("aria-busy")==="false"'), 'The welcome screen did not appear.');
       report.welcome=await b.call(()=>({screen:smartTwinGallery.getStats().screen,canvas:document.querySelectorAll('#viewer canvas').length,galleryHidden:document.getElementById('gallery').hidden,loadingHidden:document.getElementById('loading').hidden,title:document.getElementById('welcome-title').textContent}));
-      report.welcome.entries = await b.call(() => Array.from(document.querySelectorAll('.welcome-entry')).map(element => ({id:element.id, label:element.querySelector('strong')?.textContent,
+      report.welcome.entries = await b.call(() => Array.from(document.querySelectorAll('.module-entry')).map(element => ({id:element.id, label:element.querySelector('strong')?.textContent,
         icon:!!element.querySelector('svg'), width:element.getBoundingClientRect().width, height:element.getBoundingClientRect().height})));
-      assert.equal(report.welcome.screen,'welcome');assert.equal(report.welcome.canvas,0);assert.equal(report.welcome.galleryHidden,true);assert.equal(report.welcome.loadingHidden,true);assert(report.welcome.title.includes('SMART-TWIN'));
-      assert.deepEqual(report.welcome.entries.map(value => value.id), ['explore-demo','explore-warehouse','explore-scanner','explore-scenes','editor-access']);
-      assert.deepEqual(report.welcome.entries.slice(0,2).map(value => value.label), ['Sala principal','Bodega industrial']);
+      assert.equal(report.welcome.screen,'welcome');assert.equal(report.welcome.canvas,0);assert.equal(report.welcome.galleryHidden,true);assert.equal(report.welcome.loadingHidden,true);assert(report.welcome.title.includes('módulos'));
+      assert.deepEqual(report.welcome.entries.map(value => value.id), ['explore-industria','explore-artes','explore-turismo','explore-agropecuaria','explore-alimentos','explore-educacion']);
+      assert.deepEqual(report.welcome.entries.slice(0,2).map(value => value.label), ['Industria y logística','Artes']);
       assert(report.welcome.entries.every(value => value.icon && value.width >= 44 && value.height >= 44), 'Each entry needs an icon and a usable hit area.');
       assert(!fixture.requests.some(value=>/projects\/.*\.json$/.test(value.path)),'The welcome screen must not load a 3D scene.');await b.screenshot('public-welcome-desktop');
       for(const [width,height] of [[390,844],[320,568],[844,390]]){
         await b.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:true});
         await b.until(()=>b.evaluate('innerWidth==='+width),'Welcome mobile dimensions did not apply.');
         assert.equal(await b.evaluate('document.documentElement.scrollWidth>innerWidth'),false);
-        assert(await b.call(()=>['explore-demo','explore-warehouse'].every(id=>{
-          const card=document.getElementById(id),r=card.getBoundingClientRect();
+        assert(await b.call(()=>[...document.querySelectorAll('.module-entry')].every(card=>{
+          card.scrollIntoView({block:'center',behavior:'instant'});
+          const r=card.getBoundingClientRect();
           return r.top>=0 && r.bottom<=innerHeight && card.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
-        })),'Both public scenes must be immediately visible and tappable.');
+        })),'Every module must be reachable and tappable.');
         await b.screenshot('public-welcome-mobile-'+width);
       }
       await b.send('Emulation.clearDeviceMetricsOverride');
       report.scanner=await verifyScanner(b,fixture);
       await verifyDepthScanner(b);
+      if(await b.evaluate('document.getElementById("sector-options").open'))await clickVisible(b,'#sector-options form button');
       await clickVisible(b, '#editor-access');
       assert(await b.evaluate('document.getElementById("workspace-access").open'), 'Editor access requires a private workspace; the public site explains how to sign in.');
       assert.equal(await b.evaluate('document.querySelectorAll("#viewer canvas").length'), 0);
       await clickVisible(b, '#workspace-access button');
-      await b.send('Emulation.clearDeviceMetricsOverride');await b.call(()=>document.getElementById('explore-scenes').click());
+      await b.send('Emulation.clearDeviceMetricsOverride');await b.call(()=>document.getElementById('demo-gallery').click());
       await b.until(()=>b.evaluate('!document.getElementById("gallery").hidden&&smartTwinGallery.getStats().screen==="gallery"'),'Explore must open the catalogue.');
       await b.evaluate('history.back()');await b.until(()=>b.evaluate('smartTwinGallery.getStats().screen==="welcome"'),'Browser Back must return to welcome.');await b.evaluate('history.forward()');await b.until(()=>b.evaluate('smartTwinGallery.getStats().screen==="gallery"'),'Browser Forward must restore the catalogue without 3D.');
       report.gallery = await b.call(() => ({state: smartTwinGallery.getStats(), canvas: document.querySelectorAll('#viewer canvas').length, demo: !!window.smartTwinViewer, cards: document.querySelectorAll('.scene-card').length, title: document.getElementById('gallery-title').textContent, access:document.getElementById('gallery-access').textContent, open:document.querySelector('.scene-open').textContent, description:document.querySelector('.gallery-description').textContent}));

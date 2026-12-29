@@ -57,6 +57,15 @@ export function mountHallModules(browser,options){
     if(profile){
       const title=document.createElement('strong');title.textContent=profile.name;menu.append(title);
       button(menu,'Guía de estaciones',guide).dataset.guide='reception';
+      const tool=profile.id==='turismo'?'scanner':profile.id==='industria'?'game':null;
+      if(tool && ctx.openModuleTool){
+        const link=button(menu,tool==='scanner'?'Escáner 3D':'Modo juego',()=>{
+          expand(false);
+          ctx.desktopLook.unlock();
+          ctx.openModuleTool(tool);
+        });
+        link.dataset.activity=tool;
+      }
       for(const item of entries()){
         const b=button(menu,item.title,()=>visit(item.id));b.dataset.activity=item.id;
         if(item.detail){const small=document.createElement('small');small.textContent=item.detail;b.append(small);}

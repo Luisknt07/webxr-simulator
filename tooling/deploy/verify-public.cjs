@@ -7,7 +7,7 @@ const architecturalFinishes = require('../../modules/logistica-industrial/functi
 const facilityDesigns = require('../../modules/logistica-industrial/functions/presentacion/schema/facility-designs.cjs');
 const demoProductPhotos = require('../../projects/smarttwin/DemoProductPhotos.cjs');
 const {PUBLIC_DEMO_IDS,PUBLIC_DEMO}=require('../../projects/smarttwin/public-scenes.js');
-const SCENE=PUBLIC_DEMO_IDS[0],FILES=['index.html','viewer.js','demo-scene.js','industrial-area-light-data.js','viewer.css','welcome.css','config.js','cover.jpg','projects/smarttwin/scenes/catalog.json'];
+const SCENE=PUBLIC_DEMO_IDS[0],FILES=['index.html','viewer.js','demo-scene.js','industrial-area-light-data.js','viewer.css','welcome.css','config.js','cover.jpg','covers/artes.jpg','covers/agropecuaria.jpg','covers/alimentos.jpg','covers/educacion.jpg','covers/turismo.jpg','projects/smarttwin/scenes/catalog.json'];
 for(const id of PUBLIC_DEMO_IDS)FILES.push(`projects/smarttwin/previews/${id}.png`,`projects/smarttwin/scenes/${id}.json`);
 FILES.push(...require('../build/scan-depth-assets.cjs'));
 FILES.push('point-cloud-worker.js',...require('../../packages/project-model/shared/tour-samples.cjs').files);
@@ -53,7 +53,7 @@ function verifyPublic(options={}){
  if(!Array.isArray(catalog.scenes)||JSON.stringify(catalog.scenes.map(s=>s.id))!==JSON.stringify(PUBLIC_DEMO_IDS))throw Error('The public catalog has unexpected scenes or order.');
  const html=fs.readFileSync(path.join(directory,'index.html'),'utf8'),config=fs.readFileSync(path.join(directory,'config.js'),'utf8');
  const version=file=>manifest.files.find(entry=>entry.path===file).sha256.slice(0,16);
- for(const file of ['config.js','viewer.js','viewer.css','welcome.css',...PUBLIC_DEMO_IDS.map(id=>'projects/smarttwin/previews/'+id+'.png')]){
+ for(const file of ['config.js','viewer.js','viewer.css','welcome.css',...FILES.filter(file=>file.endsWith('.jpg')&&(file==='cover.jpg'||file.startsWith('covers/')))]){
   if(!html.includes(file+'?v='+version(file)))throw Error('Stale public resource URL: '+file);
  }
  for(const id of PUBLIC_DEMO_IDS){

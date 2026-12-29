@@ -41,7 +41,7 @@ async function run(){
         const button=document.querySelector(s);
         button.scrollIntoView({block:'nearest'});
         const r=button.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;
-        if(!r.width||!button.contains(document.elementFromPoint(x,y)))throw Error('Control oculto '+s);
+        if(!r.width||!button.contains(document.elementFromPoint(x,y)))throw Error('Control oculto '+s+' '+JSON.stringify({x,y,intercepting:document.elementFromPoint(x,y)?.outerHTML.slice(0,140)}));
         return [x,y];
       },selector));
       const portal=async id=>click(await b.call(key=>{
@@ -52,6 +52,8 @@ async function run(){
         return [(p.x+1)*innerWidth/2,(1-p.y)*innerHeight/2];
       },id));
       const back=async()=>{
+        // Activity state changes before the camera transition reveals the return control.
+        await wait('document.querySelector(".lobby-nav>button:first-child")?.getBoundingClientRect().width>0');
         await ui('.lobby-nav>button:first-child');
         await wait('window.smartTwinViewer?.context.room===0 && !document.querySelector(".lobby-nav>button:nth-child(2)").hidden');
         await delay(350);
@@ -66,6 +68,26 @@ async function run(){
       await size(1600,825);
       await b.send('Page.navigate',{url:fixture.origin+'/webxr-simulator/#inicio'});
       await wait('!!window.smartTwinGallery');
+      // Activity shortcuts belong to one sector and need neither an account
+      // nor a renderer to display the choices.
+      for(const id of ['industria','artes','turismo','agropecuaria','alimentos','educacion']){
+        await ui('[data-sector="'+id+'"] .sector-more');
+        const menu=await b.call(()=>({
+          actions:[...document.querySelectorAll('#sector-options [id^=explore-]')].filter(el=>el.getClientRects().length).map(el=>el.id),
+          count:document.querySelectorAll('#sector-activities button').length
+        }));
+        assert.deepEqual(menu.actions,id==='industria'?['explore-warehouse','explore-scenes']:id==='turismo'?['explore-scanner','explore-demo']:[]);
+        assert(menu.count>0);
+        await ui('#sector-options form button');
+      }
+      await size(390,844,true);
+      await ui('[data-sector="turismo"] .sector-more');
+      await ui('#explore-scanner');
+      await wait('!!document.querySelector(".st-scanner[open]")');
+      await ui('[name=scan-close]');
+      await wait('document.getElementById("sector-options").open && location.hash==="#inicio"');
+      await ui('#sector-options form button');
+      await size(1600,825);
       await ui('#explore-artes');
       await wait('window.smartTwinViewer?.getStats().primaryRenders>=8');
       const checkHall=async(id,art)=>{
@@ -148,7 +170,13 @@ async function run(){
       await guideButton(605,580);await guidePage('plaza');
       await guideButton(145,580);await guidePage('welcome');
       await choose('artes');await checkHall('artes',true);
-      await choose('turismo');await checkHall('turismo',false);await portal('galeria');
+      await choose('turismo');await checkHall('turismo',false);
+      await ui('.lobby-nav>button:nth-child(2)');
+      await ui('.lobby-choices [data-activity="scanner"]');
+      await wait('!!document.querySelector(".st-scanner[open]")');
+      await ui('[name=scan-close]');
+      await wait('window.smartTwinViewer?.getStats().primaryRenders>=8');
+      await checkHall('turismo',false);await portal('galeria');
       await wait('smartTwinViewer.context.panoramaTour.active');
       await b.call(()=>smartTwinViewer.context.panoramaTour.exit());
       await wait('smartTwinViewer.context.room===0 && !smartTwinViewer.context.panoramaTour.active');

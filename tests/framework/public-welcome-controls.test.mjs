@@ -56,11 +56,14 @@ function fixture(configuration={},baseURI='https://studio.example/',ready=Promis
 
 test('the public welcome keeps a real editor CTA and a separately packaged welcome stylesheet',()=>{
  assert.match(html,/<link\b[^>]*href="welcome\.css"/);assert.match(html,/<a\b[^>]*id="editor-access"[^>]*>[\s\S]*?Modo editor[\s\S]*?<\/a>/);
- assert.match(html,/<button\b[^>]*id="explore-scenes"[^>]*>[\s\S]*?Modo juego/);assert.match(html,/Cinco procesos de CEDI y cinco de Smart Factory/);
+ assert.match(html,/<button\b[^>]*id="explore-scenes"[^>]*>[\s\S]*?Modo juego/);assert.match(html,/CEDI y Smart Factory/);
 });
 
-test('the public scanner is a direct anonymous link alongside the two demonstrations',()=>{
+test('the public scanner opens anonymously from Tourism and the warehouse belongs to Industry',()=>{
  const f=fixture({backendAvailable:false});
+ assert.doesNotMatch(html,/class="home-shortcuts"/);
+ assert.match(html,/data-tools="turismo" hidden>\s*<a id="explore-scanner"/);
+ assert.match(html,/data-tools="industria" hidden>\s*<button id="explore-warehouse"/);
  assert.equal(f.elements.get('explore-scanner').href,'#escaner');
  assert.deepEqual(f.assignments,[]);
  assert.deepEqual(f.publicDemos,[]);
@@ -143,5 +146,5 @@ test('static hosting opens the actual access explanation instead of requesting a
  await dialog.querySelector('button').click();assert.equal(dialog.open,false);
  await f.elements.get('rooms-access').click();assert(dialog.open);assert.equal(dialog.querySelector('h2').textContent,'Sala grupal');assert.match(dialog.querySelector('p').textContent,/código/);
  await dialog.querySelector('button').click();assert.equal(dialog.open,false);
- assert.deepEqual(f.assignments,[]);assert.deepEqual(f.navigationCalls,[]);await f.elements.get('explore-scenes').click();assert.deepEqual(f.navigationCalls,['gallery']);
+ assert.deepEqual(f.assignments,[]);assert.deepEqual(f.navigationCalls,[]);await f.elements.get('explore-scenes').click();assert.deepEqual(f.navigationCalls,[]);assert.equal(dialog.querySelector('h2').textContent,'Modo juego');
 });

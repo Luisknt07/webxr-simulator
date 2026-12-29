@@ -4,8 +4,8 @@
   <meta http-equiv="Content-Security-Policy" content="script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; base-uri 'self'; object-src 'none'; form-action 'self'">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#003b40">
-  <meta name="description" content="SMART-TWIN Simulator: explora las salas de artes, turismo e industria en PC, móvil y realidad virtual.">
+  <meta name="theme-color" content="#071c24">
+  <meta name="description" content="SMART-TWIN Simulator: explora módulos interactivos en PC, móvil y realidad virtual.">
   <title>SMART-TWIN Simulator</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="viewer.css">
@@ -26,73 +26,112 @@
   <main id="viewer" aria-label="Demostración 3D interactiva"></main>
   <header class="viewer-header">
     <a class="viewer-brand" data-subtitle="Entornos interactivos" href="./" aria-label="SMART-TWIN, inicio"><svg class="brand-mark" aria-hidden="true" viewBox="0 0 48 48" fill="none"><path d="m24 3 19 11v22L24 47 5 36V14Z" fill="#008d82"/><path d="m24 3 19 11-19 11L5 14Z" fill="#bdfcf0"/><path d="m24 25 19-11v22L24 47Z" fill="#00bba7"/><path d="m24 3 19 11v22L24 47 5 36V14Zm0 22v22M5 14l19 11 19-11M24 3v22" stroke="#3aecd2" stroke-width="1.5"/></svg><span>SMART-TWIN Simulator<small>Entornos interactivos</small></span></a>
-    <nav class="header-actions" aria-label="Navegación"><button id="home-link" type="button">Inicio</button><button id="back-scenes" type="button">Escenarios</button><button id="rooms-access" type="button" title="Crear o unirse a una sesión multiusuario">Sala grupal</button><a id="workspace-link" class="workspace-link" href="#workspace-access">Acceder al espacio <span aria-hidden="true">↗</span></a><button id="overview" class="scene-navigation-action" type="button">Vista general</button><span id="xr-action" class="scene-navigation-action"></span><button id="viewer-menu-toggle" type="button" aria-haspopup="dialog" aria-controls="viewer-menu" aria-expanded="false">Menú</button></nav>
+    <nav class="header-actions" aria-label="Navegación"><button id="home-link" type="button">Inicio</button><button id="back-scenes" type="button">Escenarios</button><button id="rooms-access" type="button" title="Crear o unirse a una sesión multiusuario">Sala grupal</button><a id="editor-access" href="#workspace-access" aria-label="Modo editor"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 15 12-12q1-1 2 0l3 3q1 1 0 2L9 20l-6 1 1-6ZM14 5l5 5M13 21h8"/></svg><span>Modo editor</span></a><a id="workspace-link" class="workspace-link" href="#workspace-access">Acceder al espacio <span aria-hidden="true">↗</span></a><button id="overview" class="scene-navigation-action" type="button">Vista general</button><span id="xr-action" class="scene-navigation-action"></span><button id="viewer-menu-toggle" type="button" aria-haspopup="dialog" aria-controls="viewer-menu" aria-expanded="false">Menú</button></nav>
   </header>
   <section id="welcome" class="welcome-screen" aria-labelledby="welcome-title" hidden>
-    <div class="welcome-content"><div class="welcome-panel">
+    <div class="welcome-content">
       <div class="welcome-intro">
-      <p class="eyebrow"><span></span> MÓDULOS INTERACTIVOS</p>
-      <h1 id="welcome-title" tabindex="-1">SMART-TWIN<span>Simulator</span></h1>
+        <div>
+          <h1 id="welcome-title" tabindex="-1">Explora los <span>módulos</span></h1>
+          <p>Elige una sala para explorar en 3D o trabajar en equipo.</p>
+        </div>
+        <button type="button" id="demo-gallery" aria-label="Ver galería de escenarios"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg><span>Ver galería</span></button>
       </div>
-      <div class="welcome-start">
-      <div class="welcome-demo-heading">
-        <h2 id="welcome-demos">Elige un módulo <small>Acceso libre</small></h2>
-        <button type="button" id="demo-gallery">Ver galería <span aria-hidden="true">→</span></button>
+      <nav class="welcome-demos" aria-label="Módulos disponibles">
+        <article data-sector="industria" style="--tint:#ffc174">
+          <button class="module-entry" id="explore-industria" type="button">
+            <img src="cover.jpg" alt="" width="1040" height="585">
+            <svg class="sector-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21V10l6 3v-3l6 3V4h4l2 17H3ZM7 17h1m3 0h1m3 0h1"/></svg>
+            <strong>Industria y logística</strong>
+            <span>Bodega, robótica y procesos industriales</span>
+            <svg class="sector-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>
+          </button>
+          <button class="sector-more" type="button" aria-label="Actividades de Industria y logística" title="Ver actividades" aria-haspopup="dialog" aria-controls="sector-options"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></button>
+        </article>
+        <article data-sector="artes" style="--tint:#f9aecc">
+          <button class="module-entry" id="explore-artes" type="button">
+            <img src="covers/artes.jpg" alt="" width="1040" height="585">
+            <svg class="sector-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c3.5 0 1.4-3.3 2.5-5 1-1.5 2.5-.4 4.5-1.4C23 12.6 21.5 3 12 3ZM7.5 13a.65.65 0 1 0 0 .01M9 8.6a.65.65 0 1 0 0 .01M13.6 7a.65.65 0 1 0 0 .01M17.6 10a.65.65 0 1 0 0 .01"/></svg>
+            <strong>Artes</strong>
+            <span>Pintura, dibujo y escultura</span>
+            <svg class="sector-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>
+          </button>
+          <button class="sector-more" type="button" aria-label="Actividades de Artes" title="Ver actividades" aria-haspopup="dialog" aria-controls="sector-options"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></button>
+        </article>
+        <article data-sector="turismo" style="--tint:#70e7f9">
+          <button class="module-entry" id="explore-turismo" type="button">
+            <img src="covers/turismo.jpg" alt="" width="1040" height="585">
+            <svg class="sector-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0ZM15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z"/></svg>
+            <strong>Turismo y patrimonio</strong>
+            <span>Recorridos 360° y escáner 3D</span>
+            <svg class="sector-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>
+          </button>
+          <button class="sector-more" type="button" aria-label="Actividades de Turismo y patrimonio" title="Ver actividades" aria-haspopup="dialog" aria-controls="sector-options"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></button>
+        </article>
+        <article data-sector="agropecuaria" style="--tint:#a7ee91">
+          <button class="module-entry" id="explore-agropecuaria" type="button">
+            <img src="covers/agropecuaria.jpg" alt="" width="1040" height="585">
+            <svg class="sector-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21v-9Q12 3 22 3Q22 13 12 13M12 17Q2 17 2 7Q12 7 12 17M4 21h16"/></svg>
+            <strong>Agropecuaria</strong>
+            <span>Parcelas, cultivos y cosechas</span>
+            <svg class="sector-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>
+          </button>
+          <button class="sector-more" type="button" aria-label="Actividades de Agropecuaria" title="Ver actividades" aria-haspopup="dialog" aria-controls="sector-options"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></button>
+        </article>
+        <article data-sector="alimentos" style="--tint:#ffca76">
+          <button class="module-entry" id="explore-alimentos" type="button">
+            <img src="covers/alimentos.jpg" alt="" width="1040" height="585">
+            <svg class="sector-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8C1 1 1 15 8 21Q10 22 12 21Q14 22 16 21C23 15 23 1 12 8M12 8Q11 2 18 2Q18 7 12 8M12 8 9 4"/></svg>
+            <strong>Alimentos</strong>
+            <span>Procesos, lotes y trazabilidad</span>
+            <svg class="sector-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>
+          </button>
+          <button class="sector-more" type="button" aria-label="Actividades de Alimentos" title="Ver actividades" aria-haspopup="dialog" aria-controls="sector-options"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></button>
+        </article>
+        <article data-sector="educacion" style="--tint:#b7beff">
+          <button class="module-entry" id="explore-educacion" type="button">
+            <img src="covers/educacion.jpg" alt="" width="1040" height="585">
+            <svg class="sector-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m2 9 10-5 10 5-10 5L2 9Zm4 2v6q6 4 12 0v-6m4-2v7"/></svg>
+            <strong>Educación</strong>
+            <span>Aprendizaje y evaluación en equipo</span>
+            <svg class="sector-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>
+          </button>
+          <button class="sector-more" type="button" aria-label="Actividades de Educación" title="Ver actividades" aria-haspopup="dialog" aria-controls="sector-options"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg></button>
+        </article>
+      </nav>
+      <p id="no-modules" hidden>No hay módulos disponibles en esta instalación.</p>
+      <footer class="welcome-guide">
+        <div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 4h14v12H2zM5 20h8M9 16v4M18 8h4v12h-4z"/></svg>PC y móvil</div>
+        <div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14q2 0 2.5 2l.5 8q0 2-2 2h-3q-1 0-2-1l-2-2q-1-1-2 0l-2 2q-1 1-2 1H4q-2 0-2-2l.5-8Q3 6 5 6ZM6 11h2m8 0h2"/></svg>Realidad virtual</div>
+        <button type="button" id="welcome-help"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM9.6 9a2.5 2.5 0 1 1 4 2q-1.6 1-1.6 2M12 16h.01"/></svg>Cómo empezar</button>
+      </footer>
+    </div>
+    <dialog id="sector-options" aria-labelledby="sector-title">
+      <form method="dialog"><button aria-label="Cerrar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></form>
+      <h2 id="sector-title"></h2>
+      <p id="sector-guide"></p>
+      <div id="sector-start">
+        <button id="enter-lobby" type="button">Entrar en la sala <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
+        <h3>Actividades</h3>
+        <div id="sector-activities"></div>
+        <div data-tools="industria" hidden>
+          <button id="explore-warehouse" type="button">Bodega<small>Logística y robótica</small></button>
+          <button id="explore-scenes" type="button">Modo juego<small>CEDI y Smart Factory · Con tu cuenta</small></button>
+        </div>
+        <div data-tools="turismo" hidden>
+          <a id="explore-scanner" href="#escaner">Escáner 3D<small>Captura con la cámara</small></a>
+          <button id="explore-demo" type="button">Sala principal<small>Portales a otros lugares</small></button>
+        </div>
       </div>
-      <div class="welcome-actions welcome-entry-options" role="group" aria-label="Elige cómo entrar a SMART-TWIN">
-        <nav class="welcome-demos module-entries" aria-labelledby="welcome-demos">
-          <button id="explore-industria" type="button">
-            <img src="projects/smarttwin/previews/vr-robot-dispatch.png" alt="" width="480" height="320">
-            <strong>Industria y logística</strong><span>Bodega, robótica y medición</span>
-          </button>
-          <button id="explore-artes" type="button">
-            <img src="projects/smarttwin/previews/original-hall.png" alt="" width="480" height="320">
-            <strong>Artes</strong><span>Dibujo, pintura y escultura</span>
-          </button>
-          <button id="explore-turismo" type="button">
-            <img src="projects/smarttwin/previews/original-panorama1.png" alt="" width="480" height="320">
-            <strong>Turismo y patrimonio</strong><span>Rutas, visitas 360° y escaneo</span>
-          </button>
-          <button id="explore-agropecuaria" type="button" class="sector-entry" style="--tint:#a5e6a7">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22v-9Q12 3 22 3Q22 14 12 14M12 18Q2 18 2 8Q12 8 12 18M3 22h18"/></svg>
-            <strong>Agropecuaria</strong><span>Cosecha y parcelas</span>
-          </button>
-          <button id="explore-alimentos" type="button" class="sector-entry" style="--tint:#ffc584">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8C1 1 1 15 8 21Q10 22 12 21Q14 22 16 21C23 15 23 1 12 8M12 8Q11 2 18 2Q18 7 12 8M12 8L8 3"/></svg>
-            <strong>Alimentos</strong><span>Lotes y trazabilidad</span>
-          </button>
-          <button id="explore-educacion" type="button" class="sector-entry" style="--tint:#b6caff">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7Q8 3 2 5V19Q8 17 12 21Q16 17 22 19V5Q16 3 12 7V21"/></svg>
-            <strong>Educación</strong><span>Actividades y evaluación</span>
-          </button>
-        </nav>
-        <nav class="home-shortcuts" aria-label="Accesos directos">
-          <button id="explore-demo" type="button">Sala principal</button>
-          <button id="explore-warehouse" type="button">Bodega</button>
-          <a id="explore-scanner" href="#escaner">Escáner 3D</a>
-        </nav>
-        <button id="explore-scenes" class="welcome-secondary welcome-entry" type="button" aria-describedby="welcome-game-description">
-          <svg class="welcome-entry-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M7 6h10a3 3 0 0 1 3 2l2 8a2 2 0 0 1-3.3 2l-4-3h-5.4l-4 3A2 2 0 0 1 2 16l2-8a3 3 0 0 1 3-2Z"/><path d="M7 9v5m-2.5-2.5h5m6-1h.01m3 3h.01"/></svg>
-          <span class="welcome-entry-copy"><strong>Modo juego</strong><span id="welcome-game-description">Cinco procesos de CEDI y cinco de Smart Factory</span><small>Acceso con tu cuenta</small></span>
-          <svg class="welcome-entry-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
-        </button>
-        <a id="editor-access" class="welcome-secondary welcome-entry" href="#workspace-access" aria-describedby="welcome-editor-description">
-          <svg class="welcome-entry-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m12 3 9 5v9l-9 5-9-5V8Zm0 10 9-5M3 8l9 5v9m-7-4 4-4"/><path d="m17 3 4 4"/></svg>
-          <span class="welcome-entry-copy"><strong>Modo editor</strong><span id="welcome-editor-description">Crea y edita tus escenarios.</span><small>Acceso con tu cuenta</small></span>
-          <svg class="welcome-entry-arrow" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
-        </a>
-      </div>
-      <div class="welcome-domains">¿Vienes en grupo? Abre tu módulo y elige Sala grupal.</div>
-      </div>
-    </div></div>
-    <div class="welcome-guide"><ol class="welcome-steps" aria-label="Cómo empezar">
-      <li><span aria-hidden="true">01</span><div><h2>Entra en tu sala</h2><p>Explora las estaciones del módulo a tu ritmo.</p></div></li>
-      <li><span aria-hidden="true">02</span><div><h2>Reúne a tu equipo</h2><p>En Studio, crea una sesión o entra con tu código.</p></div></li>
-      <li><span aria-hidden="true">03</span><div><h2>Inicia una actividad</h2><p>Selecciona una esfera o una puerta con el nombre del destino.</p></div></li>
-    </ol></div>
+      <ol id="welcome-steps" hidden>
+        <li><strong>Elige un módulo</strong>Pulsa la imagen para entrar a la sala o los tres puntos para elegir una actividad.</li>
+        <li><strong>Explora el espacio</strong>En PC usa WASD. En móvil desliza para mirar alrededor. En realidad virtual apunta con el mando o la mano.</li>
+        <li><strong>Invita a tu equipo</strong>Abre Sala grupal en el recorrido y usa tu cuenta de Studio para crear una sesión o entrar con un código.</li>
+      </ol>
+    </dialog>
   </section>
   <section id="gallery" class="scenario-gallery" aria-labelledby="gallery-title" hidden>
-    <div class="gallery-heading"><div><p class="eyebrow"><span></span> BIBLIOTECA SMARTTWIN</p><h1 id="gallery-title" tabindex="-1">Elige un escenario</h1><p class="gallery-description">Explora los recorridos en 3D o entra a la Sala principal y la Bodega industrial.</p></div><div class="gallery-account"><p id="gallery-session">Demostraciones abiertas</p><a id="gallery-access" class="gallery-access" href="#workspace-access">Iniciar sesión</a><p id="gallery-access-note">Accede a tu cuenta para ver más escenarios.</p></div></div>
+    <div class="gallery-heading"><div><p class="eyebrow"><span></span> BIBLIOTECA SMARTTWIN</p><h1 id="gallery-title" tabindex="-1">Elige un escenario</h1><p class="gallery-description">Busca una actividad entre los escenarios de tus módulos.</p></div><div class="gallery-account"><p id="gallery-session">Demostraciones abiertas</p><a id="gallery-access" class="gallery-access" href="#workspace-access">Iniciar sesión</a><p id="gallery-access-note">Accede a tu cuenta para ver más escenarios.</p></div></div>
     <nav class="tour-picks" aria-label="Recorridos 3D" hidden></nav>
     <div class="gallery-toolbar"><p id="scene-count" aria-live="polite">Cargando escenarios…</p><div class="gallery-filters"><label><span>Buscar</span><input id="scene-search" type="search" placeholder="Buscar escenario u objetivo…" autocomplete="off"></label><label><span>Categoría</span><select id="scene-category"><option value="">Todas las categorías</option></select></label><label><span>Nivel</span><select id="scene-level"><option value="">Todos los niveles</option></select></label><label><span>Modo</span><select id="scene-mode"><option value="">Todos los modos</option></select></label></div></div>
     <div id="scene-grid" class="scene-library-results" aria-busy="true"></div>

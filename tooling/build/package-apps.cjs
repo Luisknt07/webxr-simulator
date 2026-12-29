@@ -247,6 +247,11 @@ function makePlan(root, application, compilation, fresh = false) {
       }
     }
     add('cover.jpg', 'modules/turismo/assets/smart-twin-cover.jpg');
+    add('covers/artes.jpg', 'modules/artes/cover.jpg');
+    add('covers/agropecuaria.jpg', 'modules/agricultura/cover.jpg');
+    add('covers/alimentos.jpg', 'modules/alimentos/cover.jpg');
+    add('covers/educacion.jpg', 'modules/educacion/cover.jpg');
+    add('covers/turismo.jpg', 'modules/turismo/cover.jpg');
     add('welcome.css', 'apps/public-viewer/welcome.css');
     // Version each scene before the configuration, then version every local
     // startup dependency using its final bytes. No date strings to maintain.
@@ -273,7 +278,7 @@ function makePlan(root, application, compilation, fresh = false) {
       .replace('sceneURLs: {}', 'sceneURLs: ' + JSON.stringify(sceneURLs))
       .replace('previewVersions: {}', 'previewVersions: ' + JSON.stringify(previewVersions)));
     files.get('index.html').bytes = Buffer.from(content('index.html').toString('utf8').replace(
-      /\b(src|href)="([^"?#]+\.(?:js|css|png))"/g, (tag, attr, name) => files.has(name) ? attr + '="' + versioned(name) + '"' : tag));
+      /\b(src|href)="([^"?#]+\.(?:js|css|png|jpg))"/g, (tag, attr, name) => files.has(name) ? attr + '="' + versioned(name) + '"' : tag));
     add(catalogPath, null, Buffer.from(JSON.stringify({scenes: rows, maxActive: rows.length, requiresLogin: false, previewAllExamples: false, includedCount: rows.length}) + '\n'));
     scenes = [...PUBLIC_DEMO_IDS];
   } else if (application === 'core-empty') add('core.css', 'apps/core-empty/core.css');

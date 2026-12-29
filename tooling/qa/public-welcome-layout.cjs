@@ -16,26 +16,29 @@ async function run({baseline=false}={}){
  try{assert.equal((await request(f.origin,'/welcome.css')).sha256,report.cssSha256);
  for(const [mode,url]of [['server',f.origin+'/'],...baseline?[]:[['static','http://127.0.0.1:'+staticServer.address().port+'/webxr-simulator/']]])await withBrowser(f,report,async b=>{
   await b.send('Page.navigate',{url});await b.until(()=>b.evaluate('!!window.smartTwinGallery'),'Home unavailable.');
-  if(!baseline)await b.until(()=>b.call(()=>['vr-robot-dispatch','original-hall','original-panorama1'].every((id,i)=>{
-    const preview=document.querySelectorAll('.welcome-demos img')[i];
-    return preview?.naturalWidth>0&&new URL(preview.src).pathname.endsWith('/previews/'+id+'.png')&&(!window.SMARTTWIN_PUBLIC_VIEWER_CONFIG.previewVersions[id]||new URL(preview.src).searchParams.get('v')===window.SMARTTWIN_PUBLIC_VIEWER_CONFIG.previewVersions[id]);
-  })),'Each module must load its own preview.');
+  if(!baseline)await b.until(()=>b.call(()=>[...document.querySelectorAll('.welcome-demos article')].filter(card=>{
+    const img=card.querySelector('img'),id=card.dataset.sector;
+    return img?.naturalWidth>0 && new URL(img.src).pathname.endsWith('/'+(id==='industria'?'cover':'covers/'+id)+'.jpg') && new URL(img.src).searchParams.has('v');
+  }).length===6),'Each module must load its own preview.');
   for(const [width,height]of [[2560,1380],[1920,1080],[1440,900],[1366,768],[1280,720],[1024,768],[768,1024],[650,900],[390,844],[360,640],[320,568],[844,390],[568,320]]){
    await b.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:width<1000});await b.evaluate('scrollTo(0,0)');
    const layout=await b.call(()=>{
-    const selectors=['.viewer-header','.viewer-brand','#workspace-link','.welcome-content','.welcome-panel','.welcome-intro','.welcome-start','#welcome-title','.welcome-entry-options','#explore-industria','#explore-artes','#explore-turismo','#explore-demo','#explore-warehouse','#explore-scanner','#explore-scenes','#editor-access','.welcome-domains','.welcome-guide','.welcome-steps'];
+    const selectors=['.viewer-header','.viewer-brand','#workspace-link','.welcome-content','.welcome-intro','#welcome-title','.welcome-demos','#editor-access','#demo-gallery','.welcome-guide',...document.querySelectorAll('.module-entry')].map(e=>typeof e==='string'?e:'#'+e.id);
     const rows=selectors.map(selector=>{const e=document.querySelector(selector),r=e.getBoundingClientRect();return{selector,x:r.x,y:r.y,width:r.width,height:r.height,right:r.right,bottom:r.bottom,scrollWidth:e.scrollWidth,clientWidth:e.clientWidth};});
-    const clipped=[...document.querySelectorAll('#welcome h1,#welcome p,#welcome button,#welcome a,#welcome .welcome-entry-copy,#welcome .welcome-entry-badge,.viewer-header a')].map(e=>{const r=e.getBoundingClientRect();return{selector:e.id||e.className,x:r.x,right:r.right,scrollWidth:e.scrollWidth,clientWidth:e.clientWidth};}).filter(r=>r.right>innerWidth+1||r.x<-1||r.scrollWidth>r.clientWidth+1);
+    const clipped=[...document.querySelectorAll('#welcome h1,#welcome p,#welcome button,#welcome a,#welcome .module-entry strong,#welcome .module-entry span,.viewer-header a')].map(e=>{const r=e.getBoundingClientRect();return{selector:e.id||e.className,x:r.x,right:r.right,scrollWidth:e.scrollWidth,clientWidth:e.clientWidth};}).filter(r=>r.right>innerWidth+1||r.x<-1||r.scrollWidth>r.clientWidth+1);
     const brand=document.querySelector('.viewer-brand').getBoundingClientRect(),access=document.querySelector('#workspace-link').getBoundingClientRect(),header=document.querySelector('.viewer-header').getBoundingClientRect(),hero=document.querySelector('.welcome-content').getBoundingClientRect();
     return{width:innerWidth,height:innerHeight,scrollWidth:document.documentElement.scrollWidth,scrollHeight:document.documentElement.scrollHeight,rows,clipped,headerOverlap:brand.right>access.left-6,heroTop:hero.top,headerBottom:header.bottom,canvases:document.querySelectorAll('#viewer canvas').length};
    });layout.mode=mode;report.layouts.push(layout);
    if([2560,1920,1440,1366,390,320,844].includes(width)){const file=path.join(OUT,(baseline?'before-':mode==='static'?'static-':'home-')+width+'.png'),png=await b.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});fs.writeFileSync(file,Buffer.from(png.data,'base64'));report.screenshots.push(file);}
    if(!baseline){assert(layout.scrollWidth<=width+1,'Horizontal page overflow '+width);assert.deepEqual(layout.clipped,[],'Clipped home content '+width);assert(!layout.headerOverlap,'Header actions overlap the brand '+width);assert.equal(layout.canvases,0);assert(layout.heroTop>=layout.headerBottom-1,'The home content must start below the header.');if(width>=1000&&height>=700)assert(layout.scrollHeight<=height+1,'The desktop home must fit vertically '+width);
-    for(const selector of ['#explore-industria','#explore-artes','#explore-turismo','#explore-demo','#explore-warehouse','#explore-scanner']){
+    for(const selector of ["#explore-industria","#explore-artes","#explore-turismo","#explore-agropecuaria","#explore-alimentos","#explore-educacion"]){
      const card=layout.rows.find(row=>row.selector===selector);
-     assert(card.width>=44&&card.height>=44&&card.y>=layout.headerBottom&&card.bottom<=height,selector+' must be visible without scrolling at '+width+'x'+height);
+     assert(card.width>=200&&card.height>=150&&card.y>=layout.headerBottom&&card.bottom<=layout.scrollHeight,selector+' unreachable at '+width);
+     if(width>=1000&&height>=700)assert(card.bottom<=height);
     }
-    if(width>=1000){const intro=layout.rows.find(r=>r.selector==='.welcome-intro'),entries=layout.rows.find(r=>r.selector==='.welcome-entry-options');assert(entries.y>=intro.bottom-1,'Entry cards must remain below the introduction.');assert(Math.abs(entries.x-intro.x)<1,'Entry cards must align with the original left column.');assert(entries.right<=width*.68,'Entry cards must leave the right side of the cover photograph clear.');}
+    const intro=layout.rows.find(r=>r.selector==='.welcome-intro'),entries=layout.rows.find(r=>r.selector==='.welcome-demos');
+    assert(entries.y>=intro.bottom-1&&Math.abs(entries.x-intro.x)<1);
+    assert(entries.width>=width*.8||entries.width>=1400);
     await b.evaluate('scrollTo(0,document.documentElement.scrollHeight)');const bottom=await b.call(()=>{const r=document.querySelector('.welcome-guide').getBoundingClientRect();return{bottom:r.bottom,top:r.top};});assert(bottom.bottom<=height+1&&bottom.top>=-1,'The whole guide must remain reachable '+width);
    }
   }

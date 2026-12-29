@@ -10,7 +10,8 @@ async function run(){
   const {dir,bytes,skipped}=distribute(['artes']);
   const site=path.join(dir,'public');
   assert.deepEqual(fs.readdirSync(path.join(dir,'registry/modules')).sort(),['artes','package.json']);
-  for(const file of ['demo-scene.js','camera-scanner.js','modules/turismo/assets/clouds','packages/tools/ai','projects/smarttwin/scenes/vr-robot-dispatch.json'])
+  assert.deepEqual(fs.readdirSync(path.join(site,'covers')),['artes.jpg']);
+  for(const file of ['cover.jpg','demo-scene.js','camera-scanner.js','modules/turismo/assets/clouds','packages/tools/ai','projects/smarttwin/scenes/vr-robot-dispatch.json'])
     assert(!fs.existsSync(path.join(site,file)),file);
   const fixture=await staticServer(site);
   const report={exceptions:[],consoleErrors:[],failedRequests:[],responses:[],screenshots:[]};
