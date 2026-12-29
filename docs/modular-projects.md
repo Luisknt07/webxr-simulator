@@ -1,5 +1,7 @@
 # Proyectos y módulos reutilizables
 
+Consulta [Instalaciones por módulo](instalaciones-modulares.md) para elegir qué se ofrece en Studio y preparar entregas reducidas.
+
 La plataforma tiene una base compartida y sectores que se seleccionan por proyecto. Un proyecto de Agricultura puede utilizar almacenamiento de Logística sin incorporar robots, montacargas, museo ni editor industrial. Cada función portable declara sus archivos, dependencias, servicios y permisos.
 
 ```text

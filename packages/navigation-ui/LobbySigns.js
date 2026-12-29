@@ -47,6 +47,12 @@ function crest(g,id,x,y,size,color){
   g.strokeStyle=color;g.lineWidth=5;g.lineJoin='round';g.lineCap='round';
   if(id==='industria'){
     g.stroke(new Path2D('M0 -45L40 -23V23L0 45 -40 23V-23ZM-40 -23L0 0 40 -23M0 0V45M-20 -34L20 -11V9'));
+  }else if(id==='agropecuaria'){
+    g.stroke(new Path2D('M0 45V-6Q-2 -43 39 -43Q43 -4 0 -5M0 21Q-43 20 -42 -19Q0 -20 0 21'));
+  }else if(id==='alimentos'){
+    g.stroke(new Path2D('M-5 -17C-54 -44 -49 26 -17 43L0 39 17 43C49 26 54 -44 -5 -17M0 -17Q-1 -45 27 -44Q27 -19 0 -17'));
+  }else if(id==='educacion'){
+    g.stroke(new Path2D('M0 -20Q-12 -35 -44 -32V31Q-12 28 0 41Q12 28 44 31V-32Q12 -35 0 -20V41'));
   }else if(id==='artes'){
     g.stroke(new Path2D('M-14 16Q-16 4 -8 -2L36 -39Q45 -43 40 -34L6 12Q1 19 -14 16ZM-14 16C-35 12 -23 35 -42 38 Q-3 44 -4 18M-7 -2L7 10'));
   }else{
@@ -100,7 +106,7 @@ export function dressHall(root,profile,assets,face,mounts,publicView){
       g.fillStyle='#302a25';g.fillRect(0,0,512,192);
       g.fillStyle='#ffe4b8';g.fillRect(2,2,508,188);
     }),9.51,3.18,8.065,1.94,-1.71,-west);
-    const tourism=profile.id==='turismo';
+    const tourism=profile.id!=='industria';
     const map=tourism?assets.pano5small:new THREE.TextureLoader().load(
       publicView?'cover.jpg':'modules/turismo/assets/smart-twin-cover.jpg');
     const view=surface('Ventana · '+profile.heading,map,9.37,3.05,8.045,1.94,-1.71,-west);
@@ -151,7 +157,7 @@ export function portalSkin(ctx,profile,index){
     for(let i=0;i<4;i++){
       g.save();g.translate(i*256+128,246);g.strokeStyle='#ffda82';g.lineJoin='round';g.lineWidth=10;
       if(index===0){
-        crest(g,'industria',0,0,168,'#ffda82');
+        crest(g,profile.id,0,0,168,profile.accent);
       }else if(index===1){
         g.rotate(-.52);g.strokeRect(-75,-30,150,60);
         for(let x=-60;x<75;x+=20)g.strokeRect(x,-30,1,x%40?14:27);

@@ -76,6 +76,7 @@ local-assistant.env
 /dist/
 /artifacts/projects/
 /artifacts/workspace/
+/artifacts/installation-*/
 /artifacts/core-empty/
 /artifacts/public-viewer/
 /artifacts/.smarttwin-*/

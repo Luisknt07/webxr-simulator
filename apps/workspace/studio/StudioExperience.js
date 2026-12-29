@@ -286,7 +286,7 @@ export default class StudioExperience {
       this.editor.practiceController?.panel?.closePanels('saved-scenes');
       this.editor.lineMonitors?.progress.openPanel();
     });
-    this.practicesButton=button(actions,'Prácticas',()=>this.editor.editorEnabled&&this.practiceCampaign.openCatalogue?this.practiceCampaign.openCatalogue():this.open('scenes'),'studio-practices');
+    this.practicesButton=button(actions,'Prácticas',()=>this.industryAvailable()&&this.editor.editorEnabled&&this.practiceCampaign.openCatalogue?this.practiceCampaign.openCatalogue():this.open('scenes'),'studio-practices');
     studioIcon(this.practicesButton,'practice');
     this.guideButton=button(actions,'Guía',()=>this.editor.practiceController?this.practiceCampaign.openGuide('guide'):this.editor.shell.openDocumentation(),'studio-guide');
     studioIcon(this.guideButton,'guide');
@@ -364,7 +364,7 @@ export default class StudioExperience {
     // A catalogue is its own document: leaving the renderer also releases the
     // active world. Editors retain their draft in this tab; XR keeps its native
     // immersive menu until the user exits the session.
-    if (page === 'scenes' && !this.ctx.vrMode && !this.editor.staticPublic) {
+    if (page === 'scenes' && this.industryAvailable() && !this.ctx.vrMode && !this.editor.staticPublic) {
       const open = () => this.practiceCampaign.openCatalogue();
       return this.editor.editorEnabled ? open() : this.leaveAfterCapture(open);
     }
@@ -498,9 +498,12 @@ export default class StudioExperience {
     if (access && access.enabled && !access.canEdit()) await access.initialize(new URLSearchParams());
     await this.openEditor(); if (this.editor.projectLibrary) this.editor.projectLibrary.open();
   }
+  industryAvailable() {
+    return this.client.capabilities?.modules?.some(row=>row.id==='sector.logistics-industrial') ?? true;
+  }
   async scenes(examplesOnly = false) {
     const content = this.content, access = this.editor.accessView;
-    if(!examplesOnly&&this.client.user&&this.practiceCampaign){const browser=await this.practiceCampaign.catalogue(content,{onClose:()=>this.close()});if(browser)this.campaignBrowser=browser;return;}
+    if(!examplesOnly&&this.industryAvailable()&&this.client.user&&this.practiceCampaign){const browser=await this.practiceCampaign.catalogue(content,{onClose:()=>this.close()});if(browser)this.campaignBrowser=browser;return;}
     if (access && access.enabled) return access.gallery(content, this);
     el('p', 'El catálogo público requiere el servidor de proyectos. Puedes explorar el escenario actual.', content, 'studio-muted');
   }
@@ -682,7 +685,7 @@ export default class StudioExperience {
     }
   }
   progress() {
-    if(this.practiceCampaign&&new URL(window.location).pathname==='/play'){this.practiceCampaign.summary(this.content).catch(error=>this.message(error.message));return;}
+    if(this.industryAvailable()&&this.practiceCampaign&&new URL(window.location).pathname==='/play'){this.practiceCampaign.summary(this.content).catch(error=>this.message(error.message));return;}
     const content = this.content; el('p', this.education.progressStatus, content, 'studio-muted');
     this.education.missions().forEach(mission => { const progress = this.education.getProgress(mission), card = el('div', undefined, content, 'studio-card'); el('strong', mission.name, card); el('p', mission.description, card); const step = mission.steps[progress.step]; el('p', progress.status === 'completed' ? '✓ Completada' : progress.status === 'failed' ? '✕ Evaluación fallida' : step ? step.name + ' · ' + progress.count + ' / ' + step.target : progress.status, card); if (mission.help) el('p', mission.help, card, 'studio-muted'); if (this.education.incompatible.has(mission.id)) { el('p', 'La misión cambió: el avance guardado pertenece a otra versión.', card, 'studio-muted'); button(card, 'Reiniciar progreso para esta versión', () => this.guard(async () => { await this.education.resetMissionVersion(mission); this.open('progress'); })); } else if (progress.status !== 'active' && progress.status !== 'completed') button(card, 'Iniciar / reintentar', () => { this.education.startMission(mission); this.open('progress'); }); });
     if (!this.education.missions().length) el('p', 'Este escenario todavía no tiene misiones configuradas.', content);

@@ -25,11 +25,11 @@ class FrameworkProjects {
   ); CREATE INDEX IF NOT EXISTS framework_projects_owner ON framework_projects(owner_id,updated_at);`);
  }
  actor(req,write=false){const user=write?this.service.requireEditor(req):this.service.user(req);this.service._expectedUser(req,user);return user;}
- row(user,id){const row=this.db.prepare('SELECT * FROM framework_projects WHERE id=? AND owner_id=?').get(id,user.id);if(!row)fail(404,'El proyecto no existe.','not_found');return row;}
+ row(user,id){const row=this.db.prepare('SELECT * FROM framework_projects WHERE id=? AND owner_id=?').get(id,user.id);if(!row)fail(404,'El proyecto no existe.','not_found');if(!this.service.modules.visible(id))fail(403,'Módulo desactivado.','module_disabled');return row;}
  result(row,user,full=true){
   const controls=this.controls.read('framework',row.id);
   const canManage=!!user&&user.id===row.owner_id&&user.role==='creator';
-  const project={id:row.id,name:row.name,revision:row.revision,createdAt:new Date(row.created_at).toISOString(),
+  const project={id:row.id,moduleId:this.service.modules.association(row.id)?.id,name:row.name,revision:row.revision,createdAt:new Date(row.created_at).toISOString(),
    updatedAt:new Date(row.updated_at).toISOString(),...controls,canManage,access:{role:'owner',canEdit:canManage&&!controls.locked},
    ...(full?{document:JSON.parse(row.document),moduleState:JSON.parse(row.module_state)}:{moduleIds:JSON.parse(row.modules||'[]').map(value=>value.id)})};
   return {...project,storage:this.service.access.contentProjection.describe(project,row.owner_id)};
@@ -38,8 +38,10 @@ class FrameworkProjects {
  transaction(callback){this.db.exec('BEGIN IMMEDIATE');try{const result=callback();this.db.exec('COMMIT');return result;}catch(error){this.db.exec('ROLLBACK');throw error;}}
  async prepare(document,moduleState){
   const {core,contracts,discovery}=await trusted(),discovered=discovery.discoverLocalModules({root:this.service.frameworkModulesRoot}),{catalog}=discovered;
+  this.service.modules.refresh();
   const defaultFunctions=Object.fromEntries(discovered.modules.map(local=>[local.id,local.defaultFunctions.concat(local.imports.map(value=>value.id))]));
   const project=contracts.validateProject(document),state=contracts.validateState(moduleState===undefined?{format:contracts.STATE_FORMAT,version:1,worldId:project.worldId,functions:[]}:moduleState);
+  for(const row of project.modules)if(row.enabled!==false && this.service.modules.entries.some(item=>item.id===row.id))this.service.modules.assert(row.id);
   if(state.worldId!==project.worldId)fail(422,'El estado pertenece a otro mundo.','world_mismatch');
   const host=core.createHost({catalog,worldId:project.worldId,ports:{},grants:[]});
   try{
@@ -106,6 +108,8 @@ class FrameworkProjects {
     if(id)this.controls.assertWritable('framework',id);
     if(id){const row=this.row(current,id);if(row.revision!==expected)fail(409,'El proyecto cambió. Recarga su revisión.','revision_conflict');this.db.prepare('UPDATE framework_projects SET name=?,document=?,module_state=?,revision=revision+1,updated_at=? WHERE id=? AND owner_id=? AND revision=?').run(name,document,moduleState,now,id,current.id,expected);}
     else this.db.prepare('INSERT INTO framework_projects VALUES(?,?,?,1,?,?,?,?)').run(projectId,current.id,name,document,moduleState,now,now);
+    const moduleId=this.service.modules.select(projectId,payload.moduleId,prepared.document);
+    this.service.modules.bind(projectId,moduleId);
     this.service.access.checkQuota(current.id);return this.result(this.row(current,projectId),current);
    });return this.materialize(saved,actor);
   }finally{await prepared.host.dispose({force:true});}
@@ -163,7 +167,7 @@ class FrameworkProjects {
     const projects=this.db.prepare(`SELECT p.id,p.owner_id,p.name,p.revision,p.created_at,p.updated_at,json_extract(p.document,'$.modules') AS modules
      FROM framework_projects p LEFT JOIN project_controls c ON c.kind='framework' AND c.project_id=p.id
      WHERE p.owner_id=? AND (? OR NOT COALESCE(c.hidden,0)) ORDER BY p.updated_at DESC,p.id LIMIT 200`)
-     .all(actor.id,Number(includeHidden)).map(row=>this.result(row,actor,false));
+     .all(actor.id,Number(includeHidden)).filter(row=>this.service.modules.visible(row.id)).map(row=>this.result(row,actor,false));
     send(200,{projects});return true;
    }
    if(parts.length===2&&method==='POST'){this.actor(req,true);send(201,{project:await this.save(req,null,await body())});return true;}
@@ -189,6 +193,7 @@ class FrameworkProjects {
      this.controls.clear.run('framework',id);
     });
     let storageWarning;try{this.service.access.contentProjection.delete(id,actor.id);}catch(_){storageWarning='content_preserved';}
+    this.db.prepare('DELETE FROM studio_project_modules WHERE project_id=?').run(id);
     send(200,{ok:true,...(storageWarning?{storageWarning}:{})});return true;
    }
    if(parts.length===4&&parts[3]==='commands'&&['GET','POST'].includes(method)){send(200,await this.commands(req,id,method==='POST'?await body():null,method==='GET'));return true;}

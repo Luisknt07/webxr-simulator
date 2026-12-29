@@ -42,7 +42,7 @@ export function mountHallModules(browser,options){
 
   let profile,activity,busy=false,featuresKey;
   const portals=mountLobbyPortals(ctx,visit,options.openRooms,true);
-  const features=()=>({...ctx.sceneFeatures,sketch:w.sketchEnabled,meter:w.meterEnabled});
+  const features=()=>({...ctx.sceneFeatures,modules:ctx.installedModules,sketch:w.sketchEnabled,meter:w.meterEnabled});
   const profiles=()=>lobbies.filter(p=>lobbyFor(p.id,features()));
   const entries=()=>destinations(profile,features());
   function render(){
@@ -62,9 +62,11 @@ export function mountHallModules(browser,options){
         if(item.detail){const small=document.createElement('small');small.textContent=item.detail;b.append(small);}
       }
     }
+    if(profiles().some(p=>p!==profile)){
     const label=document.createElement('strong');label.textContent=profile?'Cambiar de sala':'Salas por módulo';menu.append(label);
     for(const p of profiles())if(p!==profile)button(menu,p.name,()=>select(p.id)).dataset.module=p.id;
-    if(profile)button(menu,'Sala principal',()=>select()).dataset.module='hall';
+    }
+    if(profile && profiles().some(row=>row.id==='turismo'))button(menu,'Sala principal',()=>select()).dataset.module='hall';
     controls.syncTools();
     ctx.voiceAssistant?.syncContext();
   }
@@ -88,7 +90,7 @@ export function mountHallModules(browser,options){
   function select(id){
     return run(async()=>{
       const next=lobbyFor(id,features());
-      if(id&&!next)return;
+      if(id&&!next || !id&&!profiles().some(row=>row.id==='turismo'))return;
       reset();
       await go(0);
       if(signal.aborted||ctx.room)return;
@@ -173,7 +175,7 @@ export function mountHallModules(browser,options){
       return [...(profile?[['reception','Guía de estaciones',guide]]:[]),
         ...entries().filter(item=>!item.screenOnly).map(item=>['activity-'+item.id,item.title,()=>visit(item.id)]),
         ...profiles().filter(p=>p!==profile).map(p=>['module-'+p.id,p.name,()=>select(p.id)]),
-        ...(profile?[['module-hall','Sala principal',()=>select()]]:[])];
+        ...(profile && profiles().some(row=>row.id==='turismo')?[['module-hall','Sala principal',()=>select()]]:[])];
     }
   };
   ctx.hallModules=api;

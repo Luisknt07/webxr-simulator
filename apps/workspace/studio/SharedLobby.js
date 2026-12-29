@@ -27,6 +27,8 @@ export default class SharedLobby {
   }
   current(){
     const {editor,ctx,room}=this.studio;
+    const installed=this.studio.client?.capabilities?.modules;
+    if(installed && !installed.some(row=>row.lobby===(room?this.joined:this.requested?.id)))return;
     if(editor.active || editor.roomId!=='hall' || editor.transientPractice)return;
     // An invitation always wins over a previous selection on this device.
     if(room)return lobbyFor(this.joined,ctx.sceneFeatures);

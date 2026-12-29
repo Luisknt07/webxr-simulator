@@ -134,6 +134,15 @@ class StudioAdministration {
       const quota = this.service.access.setQuota(target, {maxProjects: integer(data.maxProjects, 0, 10000), storageBytes: integer(data.storageBytes, 0, 1024 * 1024 * 1024 * 1024)});
       this.audit(actor, 'quota-changed', target, {maxProjects: data.maxProjects, storageBytes: data.storageBytes}); send(200, {quota, user: this.service._profile(this.db.prepare('SELECT * FROM studio_users WHERE id=?').get(target))}); return true;
     }
+    if (parts.length === 1 && parts[0] === 'modules' && ['GET','PUT'].includes(method)) {
+      this.service.modules.refresh();
+      if (method === 'PUT') {
+        const {enabled}=await body();
+        this.service.modules.configure(enabled);
+        this.audit(actor,'modules-changed',null,{enabled});
+      }
+      send(200,this.service.modules.settings());return true;
+    }
     if (parts.length === 1 && parts[0] === 'features' && ['GET','PUT'].includes(method)) {
       if (method === 'PUT') {
         const data = await body();

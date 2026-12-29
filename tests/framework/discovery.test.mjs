@@ -47,12 +47,12 @@ test('the generator creates distinct empty and selected projects without overwri
   assert.equal(visit.project.id, 'project.visita-museo');
   assert.equal(visit.project.worldId, 'world.visita-museo');
   assert.equal(visit.project.title, 'Visita al museo');
-  const {functions} = resolveProjectComposition({root, projectPath: 'projects/visita-museo/project.json'});
+  const {functions} = resolveProjectComposition({root, projectPath: 'modules/turismo/projects/visita-museo/project.json'});
   assert.deepEqual(functions.map(entry => entry.id), ['tourism.routes']);
   assert.equal(globalThis.discoveryPoison, undefined);
 
   const original = fs.readFileSync(visit.file, 'utf8');
-  assert.throws(() => createFrameworkProject({root, slug: 'visita-museo', all: true}), /Ya existe un proyecto/);
+  assert.throws(() => createFrameworkProject({root, slug: 'visita-museo', moduleId: 'sector.tourism'}), /Ya existe un proyecto/);
   assert.equal(fs.readFileSync(visit.file, 'utf8'), original);
   assert.throws(() => createFrameworkProject({root, slug: 'desconocido', functions: ['missing.function']}), /Función desconocida/);
   assert.equal(fs.existsSync(path.join(root, 'projects/desconocido')), false);

@@ -1,8 +1,8 @@
 import samples from '../../packages/project-model/shared/tour-samples.cjs';
 
 export default {
-  id:'turismo', sector:'sector.tourism', title:'Turismo', name:'Turismo 360°', feature:'tour360',
-  accent:'#61ecd1', heading:'Turismo 360°', subtitle:'Rutas panorámicas, patrimonio y visitas guiadas',
+  id:'turismo', sector:'sector.tourism', title:'Turismo', name:'Turismo y patrimonio', feature:'tour360',
+  accent:'#61ecd1', heading:'Turismo y patrimonio', subtitle:'Rutas panorámicas, patrimonio y visitas guiadas',
   stations:['galeria','plaza','interior'],
   welcome:'Elige una esfera para viajar. Gira la vista en cada parada y busca los puntos de paso para seguir la visita.',
   guide:{

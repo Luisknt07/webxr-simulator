@@ -36,6 +36,9 @@ function revisionNumber(record) {
 
 /** A project picker independent from the WebXR renderer and scene controls. */
 export default class ProjectLibrary {
+  moduleNames(project) {
+    return (project.moduleIds || [project.moduleId]).filter(Boolean).map(id=>this.callbacks.moduleName?.(id) || id);
+  }
   constructor(client, callbacks = {}) {
     this.client = client;
     this.callbacks = callbacks;
@@ -277,7 +280,7 @@ export default class ProjectLibrary {
   renderList() {
     clear(this.list);
     const query = this.search.value.trim().toLocaleLowerCase('es');
-    const projects = this.filteredCollection().filter(project => [project.name,...(project.moduleIds||[])].join(' ').toLocaleLowerCase('es').includes(query));
+    const projects = this.filteredCollection().filter(project => [project.name,project.moduleId,...this.moduleNames(project)].join(' ').toLocaleLowerCase('es').includes(query));
     this.listStatus.textContent = this.loading ? 'Cargando proyectos…' : projects.length + (projects.length === 1 ? ' proyecto' : ' proyectos');
     if (!projects.length) {
       this.list.appendChild(element('li', 'ed-project-empty', this.loading ? 'Cargando…' : query ? 'No hay proyectos con ese nombre.' : 'Aún no hay proyectos. Crea uno o guarda una copia del escenario actual.'));
@@ -290,7 +293,7 @@ export default class ProjectLibrary {
       select.setAttribute('aria-pressed', String(selected));
       select.disabled = this.busy;
       select.appendChild(element('strong', '', project.name));
-      const badges = [project.locked && 'Bloqueado', project.hidden && 'Oculto', ...(project.moduleIds||[])].filter(Boolean);
+      const badges = [project.locked && 'Bloqueado', project.hidden && 'Oculto', ...this.moduleNames(project)].filter(Boolean);
       if (badges.length) select.appendChild(element('span','ed-project-flags',badges.join(' · ')));
       const current = this.callbacks.getCurrentProject && this.callbacks.getCurrentProject();
       if (current && current.id === project.id) select.appendChild(element('span', 'ed-project-current-label', 'Proyecto abierto'));
@@ -328,7 +331,7 @@ export default class ProjectLibrary {
     this.details.appendChild(metadata);
     if (project.canManage && this.client.manageProject) this.renderManagement(project);
     if (project.modular) {
-      this.details.appendChild(element('p','ed-project-hint','Módulos incluidos · ' + (project.moduleIds.join(', ') || 'Núcleo')));
+      this.details.appendChild(element('p','ed-project-hint','Módulos incluidos · ' + (this.moduleNames(project).join(', ') || 'Núcleo')));
       const download = button('Descargar proyecto y estado','primary');
       download.addEventListener('click', () => this.runAction(async () => {
         const data = await this.client.moduleProject(project.id);

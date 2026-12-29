@@ -92,7 +92,7 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
       if(!ball)return;
       const [x,y,z]=mounts[i],map=portalSkin(ctx,next,i);
       if(map)ball.material.uniforms.tex.value=map;
-      if(next.id==='industria')owned.push(map);
+      if(!['artes','turismo'].includes(next.id))owned.push(map);
       ball.name='Portal · '+item.title;
       ball.userData.destination=item.id;ball.position.set(x,y,z);ball.userData.floatY=y;
       ball.scale.setScalar(1.98);planes.push(ball);keys.set(ball,item.id);

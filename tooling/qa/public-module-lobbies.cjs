@@ -152,7 +152,12 @@ async function run(){
       await wait('smartTwinViewer.context.panoramaTour.active');
       await b.call(()=>smartTwinViewer.context.panoramaTour.exit());
       await wait('smartTwinViewer.context.room===0 && !smartTwinViewer.context.panoramaTour.active');
-      await size(1600,825);await choose('industria');await checkHall('industria',false);
+      await size(1600,825);
+      for(const name of ['agropecuaria','alimentos','educacion']){
+        await choose(name);await checkHall(name,false);
+        await portal('web');await check('web','select');await back();
+      }
+      await choose('industria');await checkHall('industria',false);
       await approachGuide();await guideButton(605,580);await guidePage('medicion');
       await guideButton(700,74);await check('medicion','distance');await back();
       await portal('medicion');await check('medicion','distance');
@@ -165,7 +170,7 @@ async function run(){
       assert(await b.evaluate('!smartTwinViewer.getStats().moduleId && smartTwinViewer.context.editorRoots.hall.getObjectByName("paintings").visible && smartTwinViewer.context.editorRoots.hall.getObjectByName("xylophone").visible && smartTwinViewer.context.editorRoots.hall.getObjectByName("Portal panorámico 1").visible'));
     });
     assert.deepEqual(report.exceptions,[]);
-    console.log('OK · Artes, Turismo, Industria y vuelta a Hello');
+    console.log('OK · Seis módulos y vuelta a Hello');
   }finally{await fixture.close();}
 }
 if(require.main===module)run().catch(error=>{console.error(error.stack);process.exitCode=1;});

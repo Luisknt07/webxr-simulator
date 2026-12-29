@@ -15,6 +15,15 @@ export default class SceneCreationDialog {
     const isProject = options.mode === 'project';
     element('h2', isProject ? 'Crear proyecto' : 'Crear escenario', form); element('p', isProject ? 'Elige el primer escenario del nuevo proyecto. Tu proyecto actual conserva sus cambios.' : 'Elige cómo empezar. Cada opción crea un nivel independiente dentro del proyecto actual.', form, 'ed-hint');
     const field = element('label', isProject ? 'Nombre del proyecto' : 'Nombre del escenario', form), name = element('input', undefined, field); name.type = 'text'; name.maxLength = isProject ? 120 : 160; name.value = options.name || (isProject ? 'Nuevo proyecto' : 'Nuevo escenario'); name.required = true;
+    const available=editor.ctx?.studio?.client?.capabilities?.modules;
+    const current=editor.currentProject?.moduleId || editor.projectModules?.activeModuleId;
+    let sector;
+    if(isProject && available?.length){
+      sector=element('select',undefined,element('label','Módulo del proyecto',form));
+      for(const module of available)element('option',module.name,sector).value=module.id;
+      const preferred=options.scanner?'sector.tourism':current;
+      if(available.some(row=>row.id===preferred))sector.value=preferred;
+    }
     const choices = element('div', undefined, form, 'ed-scene-create-choices'); let kind = isProject && options.scanner ? 'scanner' : 'empty'; const controls = new Map();
     const kinds = [['empty', 'Vacío', 'Suelo, cielo, iluminación y punto de entrada listos para configurar.'], ['template', 'Desde una plantilla', isProject ? 'Parte de la Sala principal o de un ejemplo incluido.' : 'Una línea funcional incluida o una plantilla guardada en este proyecto.'], ['guided', 'Con guía', 'Describe el proceso y revisa una propuesta antes de construirlo.']];
     if (isProject) {
@@ -27,8 +36,9 @@ export default class SceneCreationDialog {
       button.addEventListener('click', () => { kind = id; render(); });
     });
     const templateField = element('label', 'Plantilla de inicio', form), template = element('select', undefined, templateField);
+    let gallery;
     if (isProject) {
-      const gallery = element('optgroup', undefined, template); gallery.label = 'Experiencias originales';
+      gallery = element('optgroup', undefined, template); gallery.label = 'Experiencias originales';
       element('option', 'Sala principal con portales', gallery).value = 'original:hall';
     }
     const included = element('optgroup', undefined, template); included.label = 'Ejemplos incluidos';
@@ -42,6 +52,17 @@ export default class SceneCreationDialog {
     const finish = value => { if (!this.pending) return; this.pending = null; if (dialog.open && dialog.close) dialog.close(); dialog.remove(); this.dialog = null; if (previous && previous.isConnected !== false && previous.focus) previous.focus(); resolve(value); };
     this.cancel = () => finish(null);
     const render = () => {
+      const moduleId=sector?.value || current;
+      const industry=!moduleId || moduleId==='sector.logistics-industrial';
+      const tourism=!moduleId || moduleId==='sector.tourism';
+      if(gallery)gallery.disabled=gallery.hidden=!tourism;
+      included.disabled=included.hidden=!industry;
+      if(template.selectedOptions?.[0]?.parentNode?.disabled || !template.value)
+        template.value=isProject && tourism?'original:hall':industry?'included:'+STUDY_SCENES[0]?.id:saved.length?'saved:'+saved[0].id:'';
+      if(controls.has('scanner'))controls.get('scanner').hidden=!tourism;
+      controls.get('guided').hidden=!industry;
+      controls.get('template').hidden=!(industry || isProject && tourism || saved.length);
+      if(controls.get(kind)?.hidden)kind='empty';
       controls.forEach((button, id) => button.setAttribute('aria-pressed', String(id === kind))); templateField.hidden = kind !== 'template';
       const definition = STUDY_SCENES.find(scene => 'included:' + scene.id === template.value), custom = saved.find(item => 'saved:' + item.id === template.value);
       const templateDescription = template.value === 'original:hall' ? 'Crea una copia de la Sala principal guardada, con sus funciones y portales. Puedes modificarla y añadir niveles a tu proyecto.' : definition ? definition.description : custom ? 'Se conservan las propiedades, funciones y vínculos internos de «' + custom.name + '».' : '';
@@ -50,11 +71,12 @@ export default class SceneCreationDialog {
         submit.textContent = 'Crear y abrir escáner';
         return;
       }
-      description.textContent = kind === 'template' ? templateDescription : kind === 'guided' ? 'La guía se abrirá en el nuevo escenario. La propuesta siempre se puede revisar antes de aplicarla.' : isProject ? 'Un proyecto independiente con un escenario preparado para tus equipos.' : 'Un espacio preparado para añadir tus propios equipos. Puedes deshacer la creación completa.';
+      description.textContent = kind === 'template' ? templateDescription : kind === 'guided' ? 'La guía se abrirá en el nuevo escenario. La propuesta siempre se puede revisar antes de aplicarla.' : isProject ? 'Podrás editar las instalaciones, añadir contenido e importar tus propios modelos.' : 'Un espacio preparado para añadir tus propios equipos. Puedes deshacer la creación completa.';
       submit.textContent = kind === 'guided' ? 'Crear y abrir la guía' : kind === 'template' ? 'Crear desde plantilla' : isProject ? 'Crear proyecto vacío' : 'Crear escenario vacío';
     };
+    sector?.addEventListener('change',render);
     template.addEventListener('change', render); cancel.addEventListener('click', this.cancel);
-    form.addEventListener('submit', event => { event.preventDefault(); const value = name.value.trim(); if (!value || value.length > name.maxLength) { error.textContent = 'Escribe un nombre de hasta ' + name.maxLength + ' caracteres.'; error.hidden = false; name.focus(); return; } finish({kind, name: value, templateId: kind === 'template' ? template.value : null}); });
+    form.addEventListener('submit', event => { event.preventDefault(); const value = name.value.trim(); if (!value || value.length > name.maxLength) { error.textContent = 'Escribe un nombre de hasta ' + name.maxLength + ' caracteres.'; error.hidden = false; name.focus(); return; } finish({kind, ...(sector?{moduleId:sector.value}:{}), name: value, templateId: kind === 'template' ? template.value : null}); });
     dialog.addEventListener('cancel', event => { event.preventDefault(); this.cancel(); });
     dialog.addEventListener('keydown', event => { event.stopPropagation(); if (event.key === 'Escape') { event.preventDefault(); this.cancel(); } });
     editor.clearNavigation(); render(); if (dialog.showModal) dialog.showModal(); else dialog.setAttribute('open', ''); if (options.scanner) submit.focus(); else { name.focus(); name.select(); } return this.pending;

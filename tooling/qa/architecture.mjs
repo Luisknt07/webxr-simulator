@@ -180,7 +180,7 @@ export function auditArchitecture() {
       issues.push('Función sin sector descubierto: ' + name);
     }
   }
-  const projects = [...files.keys()].filter(name => /^projects\/[^/]+\/(?:project\.json|project\.stproject)$/.test(name)).sort().map(projectPath => {
+  const projects = [...files.keys()].filter(name => /^(?:modules\/[^/]+\/)?projects\/[^/]+\/(?:project\.json|project\.stproject)$/.test(name)).sort().map(projectPath => {
     try {
       const resolved = resolveProjectComposition({root, projectPath});
       return {projectPath, world: resolved.project.worldId, functions: resolved.functions.map(entry => entry.id)};

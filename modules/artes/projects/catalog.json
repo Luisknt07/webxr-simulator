@@ -1,0 +1,14 @@
+{
+  "sector": "sector.arts",
+  "name": "Artes",
+  "lobby": "artes",
+  "summary": "Dibujo, pintura y escultura",
+  "tools": [
+    "atelier"
+  ],
+  "scenes": [
+    "original-photogrammetry",
+    "original-sound"
+  ],
+  "template": "demo/project.json"
+}

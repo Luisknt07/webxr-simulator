@@ -1,0 +1,15 @@
+{
+  "format": "smarttwin.project",
+  "version": 1,
+  "worldId": "world.logistics-demo",
+  "modules": [
+    {
+      "id": "sector.logistics-industrial",
+      "version": "1.0.0",
+      "functions": [
+        "logistics.storage"
+      ]
+    }
+  ],
+  "entities": []
+}

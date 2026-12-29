@@ -57,12 +57,12 @@ export default class AdminWorkspace {
     const generation = ++this.generation; this.detailGeneration++; this.reportCache = null; this.host = host; host.textContent = ''; host.classList.add('studio-admin'); this.tab = tab;
     const scope = this.scope();
     const tabs = el('nav', undefined, host, 'studio-admin-tabs'); tabs.setAttribute('aria-label', 'Administración');
-    [['users', 'Usuarios y cuotas'], ['groups', 'Grupos y prácticas'], ['codes', 'Códigos de acceso'], ['publication', 'Escenas públicas'], ['features', 'Funciones de escenarios'], ['reports', 'Informes']].forEach(([key, name]) => { const button = action(tabs, name, () => this.studio.guard(() => this.open(host, key))); button.setAttribute('aria-pressed', String(tab === key)); });
+    [['users', 'Usuarios y cuotas'], ['groups', 'Grupos y prácticas'], ['codes', 'Códigos de acceso'], ['modules', 'Módulos'], ['publication', 'Escenas públicas'], ['features', 'Funciones de escenarios'], ['reports', 'Informes']].forEach(([key, name]) => { const button = action(tabs, name, () => this.studio.guard(() => this.open(host, key))); button.setAttribute('aria-pressed', String(tab === key)); });
     this.body = el('div', undefined, host, 'studio-admin-body'); const body = this.body; el('p', 'Cargando…', body);
     try {
       const result = await this.client.request('GET', '/admin/users'); if (generation !== this.generation || !this.isScope(scope)) return;
       this.users = result.users; this.policy = result.policy; body.textContent = '';
-      if (tab === 'users') await this.usersView(body); else if (tab === 'codes') await this.codesView(body); else if (tab === 'groups') await this.groupsView(body); else if (tab === 'publication') await this.publicationView(body); else if (tab === 'features') await this.featuresView(body); else await this.reportsView(body);
+      if (tab === 'users') await this.usersView(body); else if (tab === 'codes') await this.codesView(body); else if (tab === 'groups') await this.groupsView(body); else if (tab === 'modules') await this.modulesView(body); else if (tab === 'publication') await this.publicationView(body); else if (tab === 'features') await this.featuresView(body); else await this.reportsView(body);
     } catch (error) {
       if (this.isScope(scope)) { body.textContent = ''; el('h2', 'No se pudo cargar la administración', body); el('p', error.message, body, 'studio-admin-save-status is-error'); action(body, 'Reintentar', () => this.studio.guard(() => this.open(host, tab))); }
       throw error;
@@ -70,6 +70,37 @@ export default class AdminWorkspace {
   }
   async request(method, path, data) {
     const scope = this.scope(); this.assertScope(scope); const result = await this.client.request(method, '/admin' + path, data); this.assertScope(scope); return result;
+  }
+  async modulesView(body) {
+    const {modules}=await this.request('GET','/modules');
+    el('h2','Módulos de esta instalación',body);
+    el('p','Elige qué salas, proyectos y herramientas se ofrecen a todo el equipo. Desactivar conserva las obras y los archivos. Para ahorrar espacio, prepara una distribución con los paquetes necesarios.',body,'studio-muted');
+    const form=el('form',undefined,body,'studio-card'), fields=new Map();
+    for(const row of modules){
+      const label=el('label',undefined,form), check=el('input',undefined,label);
+      check.type='checkbox';check.checked=row.enabled;check.disabled=!!row.missing.length;
+      fields.set(row.id,check);
+      el('strong',row.name,label);
+      el('p',[row.summary,row.projects+' proyectos','modules/'+row.folder].filter(Boolean).join(' · '),form,'studio-muted');
+      if(check.disabled)el('p','Falta instalar '+row.missing.join(', '),form,'studio-admin-save-status is-error');
+    }
+    const all=action(form,'Seleccionar disponibles',()=>fields.forEach(box=>{box.checked=!box.disabled;}));
+    const submit=el('button','Guardar disponibilidad',form);submit.type='submit';
+    const status=el('p','',form,'studio-admin-save-status');status.setAttribute('role','status');
+    form.onsubmit=event=>{
+      event.preventDefault();
+      const enabled=[...fields].filter(([,box])=>box.checked).map(([id])=>id);
+      if(!enabled.length){status.textContent='Deja al menos un módulo activo.';return;}
+      this.studio.guard(async()=>{
+        submit.disabled=all.disabled=true;
+        try{
+          const saved=await this.request('PUT','/modules',{enabled});
+          this.client.capabilities={...this.client.capabilities,modules:saved.modules.filter(row=>row.enabled)};
+          this.studio.editor?.renderAssets?.();
+          status.textContent='Cambios guardados. Recarga las sesiones abiertas para actualizar sus menús.';
+        }finally{submit.disabled=all.disabled=false;}
+      });
+    };
   }
   async featuresView(body) {
     const {catalog, modes, rules} = await this.request('GET','/features');

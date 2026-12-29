@@ -71,7 +71,7 @@ class SceneOriginals {
     const view = baseline ? {...scene.base, name: baseline.name, revision: published.view_revision,
       catalogView: this.viewIdentity(published), document: this.projection(baseline.document, scene.room_id)} : scene.base;
     if (!editing) return view;
-    return {id: null, name: view.name, revision: 0, document: view.document, catalogOriginal: this.metadata(scene, accountId),
+    return {id: null, moduleId:scene.base.moduleId, name: view.name, revision: 0, document: view.document, catalogOriginal: this.metadata(scene, accountId),
       catalogView: view.catalogView || {key: scene.base.id, revision: scene.base.revision},
       access: {role: accountId ? 'owner' : 'admin', canEdit: true, canShare: false}};
   }

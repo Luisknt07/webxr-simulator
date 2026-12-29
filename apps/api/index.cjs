@@ -28,7 +28,7 @@ function artifact(directory,publicProfile){
  // atomically exchanges the artifact directory while this request starts.
  try{manifest=JSON.parse(fs.readFileSync(descriptor,'utf8'));manifestStamp=artifactStamp(fs.fstatSync(descriptor));}finally{fs.closeSync(descriptor);}
  if(!Array.isArray(manifest.files)||!manifest.files.length)throw Error('El artefacto requiere un manifiesto de archivos verificado.');
- if(publicProfile&&JSON.stringify(manifest.scenes)!==JSON.stringify(PUBLIC_DEMO_IDS))throw Error('Las demostraciones del visor no coinciden con las autorizadas.');
+ if(publicProfile&&JSON.stringify(manifest.scenes)!==JSON.stringify(publicProfile===true?PUBLIC_DEMO_IDS:publicProfile))throw Error('Las demostraciones del visor no coinciden con las autorizadas.');
  const files=new Map();
  for(const entry of manifest.files){if(!entry||!relativePath(entry.path)||!/^([a-f0-9]{64})$/.test(entry.sha256)||files.has(entry.path))throw Error('El manifiesto de archivos no es válido.');files.set(entry.path,entry.sha256);}
  if(!files.has('index.html'))throw Error('Falta index.html en el manifiesto.');
@@ -59,9 +59,16 @@ function createApplication(options={}){
  if(tunnel&&(!loopback(host)||![...trusted].some(loopback)))throw Error('El túnel requiere que la API y su proxy confiable estén en loopback.');
  if(allowLocal&&!loopback(host))throw Error('HTTP sin TLS sólo se permite con escucha local explícita.');
  if(!options.tls&&!trusted.size&&!allowLocal)throw Error('Configura TLS o un proxy HTTPS confiable; para desarrollo local usa allowInsecureLocal explícito.');
- let publicBuild=artifact(options.publicDir||path.join(ROOT,'artifacts/public-viewer'),true),workspaceBuild=artifact(options.workspaceDir||path.join(ROOT,'artifacts/workspace'),false);
- const api=createApiHandler({dataDir:options.dataDir||path.join(ROOT,'data'),voice:options.voice,voiceFetch:options.voiceFetch,roomMedia:options.roomMedia,allowBootstrapRegistration:false,requireSecureCookies:!allowLocal,publicSceneIds:PUBLIC_DEMO_IDS,
-   exampleCatalogPath:options.exampleCatalogPath||path.join(ROOT,'projects/smarttwin/scenes/catalog.json'),projectionsDir:options.projectionsDir||path.join(ROOT,'projects/smarttwin/scenes'),maintenanceIntervalMs:options.maintenanceIntervalMs,onError:options.onError});
+ const installation=options.installationRoot || process.env.SMARTTWIN_INSTALLATION_ROOT;
+ const registry=installation && path.join(installation,'registry');
+ const packages=registry && require('./server/installation-modules.cjs').installed(registry);
+ const demos=packages?PUBLIC_DEMO_IDS.filter(id=>id==='original-hall'||packages.some(row=>row.scenes.includes(id))):PUBLIC_DEMO_IDS;
+ const workspaceDir=installation?path.join(installation,'workspace'):options.workspaceDir||path.join(ROOT,'artifacts/workspace');
+ const publicDir=installation?path.join(installation,'public'):options.publicDir||path.join(ROOT,'artifacts/public-viewer');
+ let publicBuild=artifact(publicDir,demos),workspaceBuild=artifact(workspaceDir,false);
+ const projections=installation?path.join(workspaceDir,'projects/smarttwin/scenes'):options.projectionsDir||path.join(ROOT,'projects/smarttwin/scenes');
+ const api=createApiHandler({dataDir:options.dataDir||path.join(ROOT,'data'),voice:options.voice,voiceFetch:options.voiceFetch,roomMedia:options.roomMedia,allowBootstrapRegistration:false,requireSecureCookies:!allowLocal,publicSceneIds:demos,frameworkModulesRoot:registry || options.frameworkModulesRoot,
+   exampleCatalogPath:options.exampleCatalogPath||path.join(projections,'catalog.json'),projectionsDir:projections,maintenanceIntervalMs:options.maintenanceIntervalMs,onError:options.onError});
  const handler=async(req,res)=>{
   res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('Cross-Origin-Resource-Policy','same-origin');res.setHeader('Content-Security-Policy',"frame-ancestors 'self'; base-uri 'self'; object-src 'none'");
   const peer=ip(req.socket.remoteAddress),trustedPeer=trusted.has(peer),forwardedAddress=req.headers['x-forwarded-for'];
@@ -93,6 +100,22 @@ function createApplication(options={}){
    // Reload only the selected mount, after its normal authentication checks.
    if(allowLocal){if(privateRoute)workspaceBuild=currentArtifact(workspaceBuild);else publicBuild=currentArtifact(publicBuild);}
    const build=privateRoute?workspaceBuild:publicBuild,relative=privateRoute?(privateEntry?(pathname==='/captura'?'capture.html':pathname==='/play'?playEntry(url.searchParams):'index.html'):pathname.slice('/workspace/'.length)):(pathname==='/'?'index.html':pathname.slice(1));
+   const modules=api.studio.modules;
+   if(pathname==='/play'){
+    const params=url.searchParams, lobby=params.get('lobby');
+    const unavailableCatalogue=!modules.enabled('sector.logistics-industrial') &&
+      (relative==='catalogue.html'||params.has('practice'));
+    const hall=params.get('scene')==='original-hall'&&!params.has('room');
+    const choices=modules.publicList();
+    if(unavailableCatalogue||hall&&(lobby?!choices.some(row=>row.lobby===lobby):!modules.enabled('sector.tourism'))){
+     const target=choices.length?'/play?scene=original-hall&lobby='+encodeURIComponent(choices[0].lobby):'/';
+     res.writeHead(302,{Location:target,'Cache-Control':'no-store'});return res.end();
+    }
+   }
+   const scene=/^projects\/smarttwin\/scenes\/([a-z0-9-]+)\.json$/.exec(relative);
+   if((relative==='catalogue.html'&&!modules.enabled('sector.logistics-industrial')) ||
+      (scene && scene[1]!=='catalog'&&!modules.visibleScene(scene[1])))
+    return json(res,404,{error:'Recurso no disponible.'});
    if(!relativePath(relative))return json(res,404,{error:'Recurso no disponible.'});
    if(relative==='publication.json'){res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});return res.end(req.method==='HEAD'?undefined:JSON.stringify(build.manifest));}
    const file=realFile(build,relative);if(!file)return json(res,404,{error:'Recurso no disponible.'});
@@ -109,7 +132,7 @@ function createApplication(options={}){
    if(!privateRoute&&relative==='config.js'){
     // The static configuration is integrity-checked above. This capability is
     // server-owned and identical for every visitor; no session data is emitted.
-    const capability='\nwindow.SMARTTWIN_PUBLIC_VIEWER_CONFIG=Object.freeze(Object.assign({},window.SMARTTWIN_PUBLIC_VIEWER_CONFIG||{},{backendAvailable:true,apiOrigin:window.location.origin,workspaceURL:new URL("/login?next=%2Fplay",window.location.origin).href}));\n';
+    const capability='\nwindow.SMARTTWIN_PUBLIC_VIEWER_CONFIG=Object.freeze(Object.assign({},window.SMARTTWIN_PUBLIC_VIEWER_CONFIG||{},{backendAvailable:true,modules:'+JSON.stringify(modules.publicList())+',apiOrigin:window.location.origin,workspaceURL:new URL("/login?next=%2Fplay",window.location.origin).href}));\n';
     const bytes=Buffer.concat([fs.readFileSync(file.absolute),Buffer.from(capability)]);
     res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8','Content-Length':bytes.length,'Cache-Control':'no-store','ETag':'"'+digest(bytes)+'"'});
     return res.end(req.method==='HEAD'?undefined:bytes);

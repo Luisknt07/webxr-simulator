@@ -230,11 +230,11 @@ export default class ProjectClient {
     return (await this.request('PUT', '/library/original-scenes/' + encodeURIComponent(source) + '/' + encodeURIComponent(sceneId),
       {name, document: savedDocument, expectedRevision})).project;
   }
-  async createProject(name, document) {
+  async createProject(name, document, moduleId) {
     const identity = this.scopeIdentity();
     const savedDocument = await this.stageDocument(snapshot(document));
     this.assertIdentity(identity);
-    return (await this.request('POST', '/projects', {name, document: savedDocument})).project;
+    return (await this.request('POST', '/projects', {name, ...(moduleId?{moduleId}:{}), document: savedDocument})).project;
   }
   async updateProject(id, name, document, expectedRevision) {
     const identity = this.scopeIdentity();

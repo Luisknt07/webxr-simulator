@@ -1,0 +1,11 @@
+{
+  "sector": "sector.food",
+  "name": "Alimentos",
+  "lobby": "alimentos",
+  "summary": "Lotes y trazabilidad",
+  "tools": [
+    "traceability"
+  ],
+  "scenes": [],
+  "template": "demo/project.json"
+}

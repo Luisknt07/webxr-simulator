@@ -1,0 +1,21 @@
+{
+  "sector": "sector.tourism",
+  "name": "Turismo y patrimonio",
+  "lobby": "turismo",
+  "summary": "Visitas, rutas 360° y escáner 3D",
+  "tools": [
+    "tours",
+    "scanner"
+  ],
+  "scenes": [
+    "original-hall",
+    "original-vertigo",
+    "original-panoramastereo",
+    "original-panorama1",
+    "original-panorama2",
+    "original-panorama3",
+    "original-panorama4",
+    "original-panorama5"
+  ],
+  "template": "demo/project.json"
+}

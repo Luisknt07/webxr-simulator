@@ -60,6 +60,7 @@
     "test:legacy-browser": "node tests/legacy/test-studio-browser.js",
     "core:empty": "node apps/core-empty/index.mjs",
     "sector:demo": "node apps/sector-demo/index.mjs",
+    "module:distribution": "node tooling/modules/distribution.mjs",
     "module:copy": "node tooling/modules/copy-function.mjs",
     "module:manifests": "node tooling/modules/generate-manifests.mjs",
     "admin:init": "node apps/api/admin.cjs",

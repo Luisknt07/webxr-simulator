@@ -24,14 +24,16 @@ function boundedFile(root, relative) {
 }
 
 class ProjectContentProjection {
-  constructor(store) {this.store = store; this.dataDir = store.dataDir; this.warnings = new Map();}
+  constructor(store, modules) {this.modules = modules; this.store = store; this.dataDir = store.dataDir; this.warnings = new Map();}
   location(projectId, ownerId) {
     if (!identity(projectId) || !identity(ownerId)) return null;
-    return 'data/users/' + ownerId + '/projects/' + projectId;
+    const folder=this.modules?.association(projectId)?.folder;
+    if (folder && !/^[a-z][a-z0-9-]{0,79}$/.test(folder)) throw Error('projection_module');
+    return 'data/users/' + ownerId + (folder ? '/modules/'+folder : '') + '/projects/' + projectId;
   }
   folder(projectId, ownerId) {
     if (!this.location(projectId, ownerId)) throw Error('projection_identity');
-    const relative = 'users/' + ownerId + '/projects/' + projectId;
+    const relative = this.location(projectId,ownerId).slice('data/'.length);
     if (fs.lstatSync(this.dataDir).isSymbolicLink()) throw Error('projection_link');
     return boundedFile(this.dataDir, relative);
   }
@@ -103,7 +105,7 @@ class ProjectContentProjection {
     try {
       const folder = this.folder(project.id, ownerId), parent = path.dirname(folder);
       // Inspect every parent before creating anything; never follow a linked user folder.
-      boundedFile(this.dataDir, 'users/' + ownerId + '/projects'); fs.mkdirSync(parent, {recursive:true});
+      fs.mkdirSync(parent, {recursive:true});
       const bundle = createContentProject(project.document, {id:project.id, name:project.name, revision:project.revision, kind, ...(moduleState === undefined ? {} : {moduleState})});
       this.unchanged(folder, project.id);
       const marker = boundedFile(folder, '.projection.json');

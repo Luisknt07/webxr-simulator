@@ -20,7 +20,7 @@ class ProjectAccess {
     this.service = service; this.store = service.store; this.db = service.db; this.now = service.now; this.inflight = new Map();
     this.usersDir = path.join(this.store.dataDir, 'users');
     this.controls = new ProjectControls(this.db);
-    this.contentProjection = new ProjectContentProjection(this.store);
+    this.contentProjection = new ProjectContentProjection(this.store, service.modules);
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS studio_user_resources (
         user_id TEXT PRIMARY KEY REFERENCES studio_users(id) ON DELETE CASCADE,
@@ -131,11 +131,12 @@ class ProjectAccess {
     if (shared) return sharedOriginal ? 'viewer' : shared;
     return this.db.prepare('SELECT 1 FROM studio_members m JOIN studio_rooms r ON r.id=m.room_id WHERE m.user_id=? AND m.active=1 AND r.closed=0 AND r.project_id=? LIMIT 1').get(user.id, projectId) ? 'viewer' : null;
   }
-  canRead(user, projectId) { try { return !!this.role(user, projectId); } catch (_) { return false; } }
+  canRead(user, projectId) { try { return this.service.modules.visible(projectId) && !!this.role(user, projectId); } catch (_) { return false; } }
   require(user, projectId, permission = 'read') {
     if (!user) fail(401, 'Inicia sesión para acceder al proyecto.', 'authentication_required');
     const role = this.role(user, projectId);
     if (!role || permission === 'edit' && !['admin','owner','editor'].includes(role) || permission === 'owner' && !['admin','owner'].includes(role)) fail(403, 'Tu cuenta no tiene permiso sobre este proyecto.', 'project_forbidden');
+    if (!this.service.modules.visible(projectId)) fail(403, 'El módulo del proyecto está desactivado.', 'module_disabled');
     if (permission === 'edit') this.controls.assertWritable('studio',projectId);
     return role;
   }
@@ -148,7 +149,7 @@ class ProjectAccess {
     const original = user && this.originals.forProject(project.id);
     const controls = this.controls.read('studio',project.id);
     const canManage = editor && !source && !original && ['admin','owner'].includes(role);
-    return Object.assign({}, project, controls, {canManage, access: {role, ownerId, canEdit: editor && !controls.locked && ['admin','owner','editor'].includes(role), canShare: editor && ['admin','owner'].includes(role), ...(source ? {sourceProjectId:source.source_id,sourceRevision:source.source_revision} : {})}, ...(role ? {storage:storage || this.contentProjection.describe(project, ownerId)} : {}),
+    return Object.assign({}, project, controls, {moduleId:this.service.modules.association(project.id)?.id, canManage, access: {role, ownerId, canEdit: editor && !controls.locked && ['admin','owner','editor'].includes(role), canShare: editor && ['admin','owner'].includes(role), ...(source ? {sourceProjectId:source.source_id,sourceRevision:source.source_revision} : {})}, ...(role ? {storage:storage || this.contentProjection.describe(project, ownerId)} : {}),
       ...(role && original && original.account_id === this.originals.scope(user) ? {
         catalogOriginal: this.originals.metadata(original, original.account_id),
         ...(!project.historicalRevision ? {catalogView: this.originals.viewIdentity(original)} : {})
@@ -171,23 +172,29 @@ class ProjectAccess {
     const source = {name:'Sala de práctica',revision:1,document:{format:'hello-webxr-editor',version:1,imports:[],rooms:{hall:{overrides:[],additions:[]}}}};
     return this.immutableRoomProject('practice-template', source);
   }
-  roomProject(user, projectId, revision) {
+  roomProject(user, projectId, revision, lobby) {
     if (typeof projectId !== 'string') fail(400, 'Selecciona un escenario.');
     const match = /^(public|library)-(.+)$/.exec(projectId);
     if (!match) return this.service._project(projectId, revision, user);
     const source = user ? this.originals.open(user, match[1], match[2]) :
       match[1] === 'public' ? this.publicProject(match[2]) : this.libraryProject(user, match[2]);
     if (source.revision !== revision) fail(409, 'El escenario cambió. Vuelve a abrirlo antes de crear la sala.', 'checkpoint_incompatible');
+    if (/^(public|library)-original-hall$/.test(projectId)) {
+      const modules=this.service.modules.publicList();
+      source.moduleId=modules.find(row=>row.lobby===lobby)?.id || modules.find(row=>row.id==='sector.tourism')?.id || modules[0]?.id;
+    }
     return this.immutableRoomProject(projectId,source);
   }
   immutableRoomProject(projectId, source) {
-    const digest = createHash('sha256').update(JSON.stringify({revision:source.revision,document:source.document})).digest('hex');
+    const moduleId=this.service.modules.select(null,source.moduleId,source.document,projectId);
+    const digest = createHash('sha256').update(JSON.stringify({moduleId,revision:source.revision,document:source.document})).digest('hex');
     const cached = this.db.prepare('SELECT project_id FROM studio_room_sources WHERE source_id=? AND digest=?').get(projectId, digest);
     if (cached) return this.store.getProject(cached.project_id);
     // Resolve the source on the server, never accept a client-supplied document
     // as a free project. One validated snapshot serves every room and account.
     return this.store.saveProject(null, {name:source.name,document:source.document}, {beforeCommit:({projectId:savedId}) => {
       this.db.prepare('INSERT INTO studio_project_owners VALUES(?,NULL)').run(savedId);
+      this.service.modules.bind(savedId,moduleId);
       this.db.prepare('INSERT INTO studio_room_sources VALUES(?,?,?,?)').run(savedId, projectId, source.revision, digest);
     }});
   }
@@ -250,6 +257,7 @@ class ProjectAccess {
     if (!user || user.role !== 'creator' && !this.admin(user)) fail(user ? 403 : 401, 'Inicia sesión con permiso de edición.', 'editor_forbidden');
     if (projectId) this.require(user, projectId, 'edit');
     const original = projectId ? this.originals.forProject(projectId) : newOriginal;
+    const moduleId=this.service.modules.select(projectId,payload?.moduleId,payload?.document,original?.scene_id);
     const ownerId = projectId ? this.owner(projectId) : user.id;
     // Only the administrator may edit a legacy project; never silently assign it.
     const chargedId = ownerId || user.id;
@@ -271,6 +279,7 @@ class ProjectAccess {
         },
         beforeCommit: ({projectId: savedId, document}) => {
           if (!projectId) this.db.prepare('INSERT INTO studio_project_owners VALUES(?,?)').run(savedId, user.id);
+          this.service.modules.bind(savedId,moduleId);
           if (original) this.originals.recordSave(original, savedId, document);
           for (const item of document.imports || []) this.grantAsset(chargedId, item.sha256);
           this.checkQuota(chargedId);
@@ -324,43 +333,59 @@ class ProjectAccess {
     return result;
   }
   defaultDocument() {
-    if (!this.defaultCache) this.defaultCache = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../projects/smarttwin/examples/industrial-study-fundamentals.json'), 'utf8'));
+    if (!this.defaultCache) this.defaultCache = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../modules/logistica-industrial/projects/examples/industrial-study-fundamentals.json'), 'utf8'));
     return this.defaultCache;
   }
   publicCatalog() {
     if (this.service.publicSceneId) {
-      const scenes = this.service.publicSceneIds.map(id => {
+      const scenes = this.service.publicSceneIds.filter(id=>this.service.modules.visibleScene(id)).map(id => {
         const scene = this.exampleCatalog().scenes.find(value => value.id === id);
         if (!scene) fail(503, 'El escenario público no está disponible.', 'public_scene_unavailable');
-        return {...scene, projectId:'public-' + id, public:true, revision:1};
+        return {...scene, moduleId:this.sceneModule(id), projectId:'public-' + id, public:true, revision:1};
       });
       return {scenes, maxActive:scenes.length, requiresLogin:true, previewAllExamples:false, fixedPublicScene:true};
     }
-    if (this.previewAllExamples()) return Object.assign({}, this.exampleCatalog(), {previewAllExamples: true, requiresLogin: false});
-    const scenes = this.db.prepare('SELECT * FROM studio_public_scenes WHERE enabled=1 ORDER BY rowid LIMIT 2').all().map(row => ({id: row.id, name: row.name, projectId: 'public-' + row.id, roomId: row.room_id, revision: row.project_id ? this.store._requireProject(row.project_id).revision : 1, public: true}));
+    if (this.previewAllExamples()) return Object.assign({}, this.exampleCatalog(), {scenes:this.availableExamples(), previewAllExamples: true, requiresLogin: false});
+    const scenes = this.db.prepare('SELECT * FROM studio_public_scenes WHERE enabled=1 ORDER BY rowid LIMIT 2').all().filter(row=>this.publishedAvailable(row)).map(row => ({id: row.id, name: row.name, projectId: 'public-' + row.id, roomId: row.room_id, revision: row.project_id ? this.store._requireProject(row.project_id).revision : 1, public: true}));
     return {scenes, maxActive: 2, requiresLogin: true, previewAllExamples: false};
   }
   previewAllExamples() {if (this.service.publicSceneId) return false; const row = this.db.prepare("SELECT value FROM studio_settings WHERE key='public-examples-preview'").get(); return row ? row.value === '1' : publicExamples.POLICY.previewAllExamples;}
   exampleCatalog() {if (!this.exampleMetadata) this.exampleMetadata = JSON.parse(fs.readFileSync(this.service.exampleCatalogPath || path.join(this.service.projectionsDir || path.join(__dirname, '../../../projects/smarttwin/scenes'), 'catalog.json'), 'utf8')); return this.exampleMetadata;}
+  sceneModule(id) {
+    const modules=this.service.modules;
+    return id==='original-hall' && !modules.enabled('sector.tourism') ? modules.publicList()[0]?.id : modules.scene(id);
+  }
+  availableExamples() {
+    return this.exampleCatalog().scenes.filter(scene=>this.service.modules.visibleScene(scene.id))
+      .map(scene=>({...scene,moduleId:this.sceneModule(scene.id)}));
+  }
+  publishedAvailable(row) {
+    return row.project_id ? this.service.modules.visible(row.project_id) : this.service.modules.visibleScene(row.id);
+  }
   exampleProject(sceneId) {
     const scene = this.exampleCatalog().scenes.find(value => value.id === sceneId); if (!scene) fail(404, 'El ejemplo incluido no existe.', 'not_found');
     if (!this.exampleProjects) this.exampleProjects = new Map();
-    if (!this.exampleProjects.has(sceneId)) {const result = JSON.parse(fs.readFileSync(path.join(this.service.projectionsDir || path.join(__dirname, '../../../projects/smarttwin/scenes'), scene.id + '.json'), 'utf8')).project; const safe = publicExamples.project(result.document, scene); this.exampleProjects.set(sceneId, safe); if (this.exampleProjects.size > 2) this.exampleProjects.delete(this.exampleProjects.keys().next().value);}
-    return copy(this.exampleProjects.get(sceneId));
+    if (!this.exampleProjects.has(sceneId)) {
+      const source=this.service.modules.packagedScene(scene.id) ||
+        JSON.parse(fs.readFileSync(path.join(this.service.projectionsDir || path.join(__dirname, '../../../projects/smarttwin/scenes'), scene.id + '.json'), 'utf8'));
+      const result=source.project; const safe = publicExamples.project(result.document, scene); this.exampleProjects.set(sceneId, safe); if (this.exampleProjects.size > 2) this.exampleProjects.delete(this.exampleProjects.keys().next().value);}
+    return {...copy(this.exampleProjects.get(sceneId)),moduleId:this.sceneModule(sceneId)};
   }
   publicProject(sceneId) {
+    if ((this.service.publicSceneId || this.previewAllExamples()) && !this.service.modules.visibleScene(sceneId)) fail(404,'Escenario no disponible.','not_found');
     if (this.service.publicSceneId) {if (!this.service.publicSceneIds.includes(sceneId)) fail(404, 'Esta escena requiere autenticación.', 'not_found'); return this.exampleProject(sceneId);}
     if (this.previewAllExamples()) return this.exampleProject(sceneId);
-    const row = this.db.prepare('SELECT * FROM studio_public_scenes WHERE id=? AND enabled=1').get(sceneId); if (!row) fail(404, 'Esta escena no está publicada.', 'not_found');
+    const row = this.db.prepare('SELECT * FROM studio_public_scenes WHERE id=? AND enabled=1').get(sceneId); if (!row || !this.publishedAvailable(row)) fail(404, 'Esta escena no está publicada.', 'not_found');
     const project = row.project_id ? this.store.getProject(row.project_id) : {revision: 1, document: this.defaultDocument()};
     return {id: 'public-' + row.id, name: row.name, revision: project.revision, document: this.projectProjection(project.document, row.room_id, JSON.parse(row.asset_ids)),
       access: {role: 'public', canEdit: false, canShare: false}, allowedRoomIds: [row.room_id], publicSceneId: row.id};
   }
   libraryEntries() {
+    if (!this.service.modules.enabled('sector.logistics-industrial')) return [];
     if (!this.libraryCache) {
       this.libraryCache = [];
       for (const [key, file, collection] of [['fundamentals','industrial-study-fundamentals','Fundamentos'],['advanced','industrial-study-advanced','Aplicaciones avanzadas'],['cedi','industrial-cedi-complete','CEDI']]) {
-        const document = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../projects/smarttwin/examples/' + file + '.json'), 'utf8'));
+        const document = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../modules/logistica-industrial/projects/examples/' + file + '.json'), 'utf8'));
         for (const scene of document.studio && document.studio.scenes || []) {
           if (key === 'cedi' && scene.id === 'hall') continue;
           this.libraryCache.push({id: key + '-' + scene.id, name: scene.name, roomId: scene.id, collection, document});
@@ -370,12 +395,13 @@ class ProjectAccess {
     return this.libraryCache;
   }
   libraryCatalog(user) {
-    if (this.service.publicSceneId) {if (!user) fail(401, 'Inicia sesión para explorar todos los escenarios.', 'authentication_required'); return {scenes:this.exampleCatalog().scenes.map(scene => Object.assign({}, scene, {projectId:'library-' + scene.id, library:true, public:false, revision:1}))};}
+    if (this.service.publicSceneId) {if (!user) fail(401, 'Inicia sesión para explorar todos los escenarios.', 'authentication_required'); return {scenes:this.availableExamples().map(scene => Object.assign({}, scene, {projectId:'library-' + scene.id, library:true, public:false, revision:1}))};}
     if (!user && !this.previewAllExamples()) fail(401, 'Inicia sesión para explorar todos los ejemplos.', 'authentication_required');
     if (this.previewAllExamples()) return {scenes: [], includedInPublicCatalog: true};
     return {scenes: this.libraryEntries().map(({id, name, roomId, collection}) => ({id, name, roomId, collection, projectId: 'library-' + id, revision: 1, library: true}))};
   }
   libraryProject(user, sceneId) {
+    if (!this.service.modules.visibleScene(sceneId)) fail(404,'Escenario no disponible.','not_found');
     if (this.service.publicSceneId) {if (!user) fail(401, 'Inicia sesión para abrir este escenario.', 'authentication_required'); const result = this.exampleProject(sceneId); result.id = 'library-' + sceneId; result.librarySceneId = sceneId; delete result.publicSceneId; result.access = {role:'library',canEdit:false,canShare:false}; return result;}
     if (!user && !this.previewAllExamples()) fail(401, 'Inicia sesión para explorar todos los ejemplos.', 'authentication_required');
     const entry = this.libraryEntries().find(value => value.id === sceneId); if (!entry) fail(404, 'El ejemplo no existe.', 'not_found');
@@ -402,9 +428,10 @@ class ProjectAccess {
     this.db.exec('BEGIN IMMEDIATE'); try { this.db.prepare('DELETE FROM studio_public_scenes').run(); for (const row of rows) this.db.prepare('INSERT INTO studio_public_scenes VALUES(?,?,?,?,?,?)').run(...row); if (options.previewAllExamples !== undefined) this.db.prepare("INSERT OR REPLACE INTO studio_settings(key,value) VALUES('public-examples-preview',?)").run(options.previewAllExamples ? '1' : '0'); this.db.exec('COMMIT'); } catch (error) { this.db.exec('ROLLBACK'); throw error; }
     return this.publicCatalog();
   }
-  canDownloadExamples(req) { return !!this.service.user(req, false); }
+  canDownloadExamples(req) { return this.service.modules.enabled('sector.logistics-industrial') && !!this.service.user(req, false); }
   canDownloadPublicExample(req, filename) {
     if (!/^[a-z0-9-]+\.json$/.test(filename)) return false;
+    if(filename!=='catalog.json' && !this.service.modules.visibleScene(filename.slice(0,-5)))return false;
     if (this.service.publicSceneId) return !!this.service.user(req, false) || this.service.publicSceneIds.some(id => filename === id + '.json');
     if (filename === 'catalog.json' || this.previewAllExamples() || this.service.user(req, false)) return true;
     const sceneId = filename.slice(0, -5);
@@ -418,7 +445,7 @@ class ProjectAccess {
     this.controls.clear.run('studio',projectId);
     if (this.service.administration && this.service.administration.beforeDeleteProject) this.service.administration.beforeDeleteProject(projectId);
     for (const room of this.db.prepare('SELECT id FROM studio_rooms WHERE project_id=?').all(projectId)) this._deleteRoomRows(room.id);
-    for (const table of ['studio_rooms','studio_progress','studio_checkpoints','simulation_runs','studio_project_shares','studio_project_owners','revisions']) this.db.prepare('DELETE FROM ' + table + ' WHERE project_id=?').run(projectId);
+    for (const table of ['studio_rooms','studio_progress','studio_checkpoints','simulation_runs','studio_project_shares','studio_project_modules','studio_project_owners','revisions']) this.db.prepare('DELETE FROM ' + table + ' WHERE project_id=?').run(projectId);
     this.db.prepare('DELETE FROM projects WHERE id=?').run(projectId);
   }
   deleteProject(user, projectId, expected) {
@@ -430,8 +457,9 @@ class ProjectAccess {
     if (expected && Object.keys(expected).length) this.controls.check(this.store._requireProject(projectId),this.controls.read('studio',projectId),expected);
     if (this.db.prepare('SELECT 1 FROM studio_public_scenes WHERE project_id=? AND enabled=1').get(projectId)) fail(409, 'Despublica la escena antes de eliminar el proyecto.', 'project_published');
     const owner = this.owner(projectId);
+    const folder=owner && this.contentProjection.folder(projectId,owner);
     this.db.exec('BEGIN IMMEDIATE'); try { this.db.prepare('DELETE FROM studio_public_scenes WHERE project_id=?').run(projectId); this._deleteProjectRows(projectId); this.db.exec('COMMIT'); } catch (error) { this.db.exec('ROLLBACK'); throw error; }
-    if (owner) this.removeFolder(path.join(this.userFolder(owner), 'projects', projectId));
+    if (folder) this.removeFolder(folder);
   }
   removeFolder(folder) {
     const target = path.resolve(folder), root = path.resolve(this.usersDir) + path.sep;

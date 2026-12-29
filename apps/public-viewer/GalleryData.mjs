@@ -45,7 +45,18 @@ export function sceneEntries(catalog, authenticated = false) {
 /** Pages never probes APIs. A server explicitly advertises a same-origin API;
  * only a confirmed session may request its authenticated scene catalogue. */
 export async function loadGallery({configuration = {}, baseURI, fetcher, signal} = {}) {
-  const origin = backendOrigin(configuration, baseURI), fallback = {scenes: sceneEntries(), user: null, backend: !!origin, unavailable: false};
+  function visible(scenes,modules){
+    if(!Array.isArray(modules))return scenes;
+    const filtered=scenes.filter(scene=>scene.id===PUBLIC_SCENE_ID?modules.length:modules.some(row=>row.scenes?.includes(scene.id)));
+    if(modules.some(row=>row.lobby==='turismo'))return filtered;
+    return filtered.map(scene=>{
+      if(scene.id!==PUBLIC_SCENE_ID)return scene;
+      const {name,summary}=modules[0],title='Sala de '+name;
+      return {...scene,name:title,title,category:name,collection:name,description:summary,
+        objective:'Explora las estaciones del módulo.',tasks:['Elige una esfera para empezar.'],searchable:title+' '+summary};
+    });
+  }
+  const origin = backendOrigin(configuration, baseURI), fallback = {scenes: visible(sceneEntries(),configuration.modules), user: null, backend: !!origin, unavailable: false};
   if (!origin) return fallback;
   let account = null;
   try {
@@ -53,12 +64,16 @@ export async function loadGallery({configuration = {}, baseURI, fetcher, signal}
     const response = await fetcher(origin + '/api/studio/me', options);
     if (!response.ok) return {...fallback, unavailable: true};
     const profile = await response.json(), user = profile && profile.user;
+    if(Array.isArray(profile?.capabilities?.modules)){
+      fallback.modules=profile.capabilities.modules;
+      fallback.scenes=visible(fallback.scenes,fallback.modules);
+    }
     if (profile?.capabilities?.sceneFeatures) fallback.sceneFeatures = profile.capabilities.sceneFeatures;
     if (!user || typeof user.id !== 'string' || !user.id) return fallback;
     account = {id: user.id, name: text(user.displayName, text(user.username, 'Tu cuenta'), 80)};
     const catalogResponse = await fetcher(origin + '/api/library/scenes', options);
     if (!catalogResponse.ok) return {...fallback, user: account, unavailable: true};
-    return {...fallback, scenes: sceneEntries(await catalogResponse.json(), true), user: account, backend: true, unavailable: false};
+    return {...fallback, scenes: visible(sceneEntries(await catalogResponse.json(), true),fallback.modules), user: account, backend: true, unavailable: false};
   } catch (error) {
     if (signal && signal.aborted) throw error;
     return {...fallback, user: account, unavailable: true};

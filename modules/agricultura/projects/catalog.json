@@ -1,0 +1,11 @@
+{
+  "sector": "sector.agriculture",
+  "name": "Agropecuaria",
+  "lobby": "agropecuaria",
+  "summary": "Cosecha y almacenamiento",
+  "tools": [
+    "harvest"
+  ],
+  "scenes": [],
+  "template": "demo/project.json"
+}

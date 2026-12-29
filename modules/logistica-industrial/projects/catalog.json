@@ -1,0 +1,44 @@
+{
+  "sector": "sector.logistics-industrial",
+  "name": "Industria y logística",
+  "lobby": "industria",
+  "summary": "Bodega, robótica y procesos de CEDI",
+  "tools": [
+    "warehouse",
+    "game",
+    "equipment"
+  ],
+  "scenes": [
+    "l-transfer",
+    "inspection-sorting",
+    "vr-warehouse-missions",
+    "vr-robot-dispatch",
+    "vr-robot-transfer",
+    "vr-robot-turn",
+    "forklift-training",
+    "cedi-sorting-robotics",
+    "cedi-packing-robotics",
+    "robot-handling-line",
+    "robot-scara-sorting",
+    "lab-merge",
+    "lab-elevator",
+    "lab-pallets",
+    "lab-assembly",
+    "lab-rectangle",
+    "lab-gravity",
+    "lab-manual-l",
+    "cedi-sorting",
+    "cedi-packing",
+    "advanced-rework",
+    "advanced-packing",
+    "advanced-pallets",
+    "manual-station",
+    "industrial-lab-complete"
+  ],
+  "examples": [
+    "industrial-study-fundamentals",
+    "industrial-study-advanced",
+    "industrial-cedi-complete"
+  ],
+  "template": "demo/project.json"
+}

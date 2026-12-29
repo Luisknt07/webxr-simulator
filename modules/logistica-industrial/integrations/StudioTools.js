@@ -595,7 +595,13 @@ export default class StudioTools {
       else prepared = await compileBlankProject({name: creation.name, nativeDocument: editor.document});
       if (generation !== editor.projectGeneration) throw new Error('El proyecto cambió durante la preparación. Vuelve a crear el proyecto.');
       if (!editor.projectTabs) await editor.keepCurrentProject();
-      const saved = await editor.projectClient.createProject(prepared.name, prepared.document);
+      const moduleId=creation.moduleId || (hall || tour || scanner ? 'sector.tourism' : undefined);
+      const sector=editor.projectModules?.availableModules().find(row=>row.id===moduleId);
+      if(sector && prepared.document.studio){
+        prepared.document.studio.moduleProfile={version:1,mode:'specialized',selectedModuleId:sector.id,
+          modules:[{id:sector.id,version:sector.version,viewerEnabled:true,editorEnabled:true}]};
+      }
+      const saved = await editor.projectClient.createProject(prepared.name, prepared.document,moduleId);
       if (generation !== editor.projectGeneration) throw new Error('El proyecto se creó. Ábrelo desde la biblioteca de proyectos.');
       await editor.applyServerProject(saved, {roomId: schema.studio.ROOM_IDS[0]});
       if (editor.entities) editor.entities.sync(); editor.home(); this.refreshLabels();
@@ -667,7 +673,7 @@ export default class StudioTools {
       const prepared=await compiler.compilePracticeProject(id,Object.assign({},options,{cycleSeconds:options.cycleSeconds||options.cycleTime,nativeDocument:editor.document}));
       if(generation!==editor.projectGeneration)throw new Error('El proyecto cambió durante la preparación.');
       assertContext();await editor.keepCurrentProject();if(generation!==editor.projectGeneration)throw new Error('El proyecto cambió antes del guardado.');
-      assertContext();const saved=await editor.projectClient.createProject(prepared.name,prepared.document);
+      assertContext();const saved=await editor.projectClient.createProject(prepared.name,prepared.document,'sector.logistics-industrial');
       try{assertContext();}catch(error){throw Error('La práctica quedó guardada en Otros proyectos; el contexto activo cambió. '+error.message);}
       try{await editor.applyServerProject(saved,{roomId:'hall',expectedProjectGeneration:generation,accessGeneration:identity});}catch(error){error.message='La práctica quedó guardada en Otros proyectos. No se pudo abrir. '+error.message;throw error;}
       if(editor.entities)editor.entities.sync();editor.home();this.refreshLabels();
@@ -747,7 +753,7 @@ export default class StudioTools {
       // A builder failure cannot save or partially replace the active project.
       await editor.keepCurrentProject();
       if (generation !== editor.projectGeneration) throw new Error('El proyecto cambió antes de guardar la práctica.');
-      const saved = await editor.projectClient.createProject(prepared.name, prepared.document);
+      const saved = await editor.projectClient.createProject(prepared.name, prepared.document,'sector.logistics-industrial');
       if (generation !== editor.projectGeneration) throw new Error('La práctica quedó guardada como «' + saved.name + '». Ábrela desde Otros proyectos; el proyecto activo cambió.');
       const source = {capture: editor.document.capture(), undo: editor.document.undoStack.slice(), redo: editor.document.redoStack.slice(), roomId: editor.roomId,
         currentProject: editor.currentProject, projectName: editor.projectName, dirty: editor.dirty, entries: editor.entries, historicalRevision: editor.historicalRevision};

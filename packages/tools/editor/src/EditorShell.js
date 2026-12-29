@@ -1,5 +1,6 @@
 import SceneCatalogBrowser from './SceneCatalogBrowser.js';
 import FloorPlanEditor from './FloorPlanEditor.js';
+import {permits} from './SectorLibrary.js';
 import FacilityLayoutPanel from '../../../../modules/logistica-industrial/runtime/FacilityLayoutPanel.js';
 import DocumentationBrowser from '../../../documentation/DocumentationBrowser.js';
 import {setEditorIcon} from './EditorIcons.js';
@@ -256,10 +257,10 @@ export default class EditorShell {
         ['Equipo de biblioteca', () => this.openResources('library')],
         ['Pasillos, zonas y textos de piso…', () => this.openFloorPlan()],
         ['Diseño paramétrico CAD…', () => e.cadWorkbench && e.cadWorkbench.open()],
-        ['Estudiar equipo seleccionado · 2D / 3D', () => e.equipmentStudy && e.equipmentStudy.open(e.selected), '', () => Boolean(e.equipmentStudy && e.equipmentStudy.canStudy(e.selected))],
+        ['Estudiar equipo seleccionado · 2D / 3D', () => e.equipmentStudy && e.equipmentStudy.open(e.selected), '', () => Boolean(e.equipmentStudy && e.equipmentStudy.canStudy(e.selected)), undefined, 'sector.logistics-industrial'],
         ['Herramientas opcionales (compatibilidad)…', () => e.designTools && e.designTools.manage(), '', () => Boolean(e.designTools)],
-        ['Monitor de producción', () => e.monitorWidgets.add(), '', () => Boolean(e.monitorWidgets && e.canEditDocument())],
-        ['Configurar monitor seleccionado', () => e.monitorWidgets.openBinding(), '', () => Boolean(e.monitorWidgets?.config(e.selected))],
+        ['Monitor de producción', () => e.monitorWidgets.add(), '', () => Boolean(e.monitorWidgets && e.canEditDocument()), undefined, 'sector.logistics-industrial'],
+        ['Configurar monitor seleccionado', () => e.monitorWidgets.openBinding(), '', () => Boolean(e.monitorWidgets?.config(e.selected)), undefined, 'sector.logistics-industrial'],
         ...[['browser', 'Monitor web y presentaciones'], ['board', 'Pizarra interactiva'], ['facility', 'Plano de la instalación 3D']]
           .map(([kind, label]) => [label, mutate(() => e.createWorkshopSurface(kind)), '', () => typeof e.createWorkshopSurface === 'function' && e.canEditDocument()]),
         ['Mensaje interactivo', mutate(() => e.createInfoMessage()), '', () => typeof e.createInfoMessage === 'function' && e.canEditDocument()],
@@ -269,25 +270,25 @@ export default class EditorShell {
         ['Widget', () => this.studio('addWidget'), '', canStudio], ['Audio y multimedia…', () => { this.openResources('project'); e.assetInput.click(); }],
         ['Zona de sonido', () => e.createAudioZone(), '', () => typeof e.createAudioZone === 'function'],
         ['Punto de aparición', () => this.studio('addSpawn'), '', canStudio], ['Zona de interacción', () => this.studio('addInteractionZone'), '', canStudio],
-        ['Caja manipulable', mutate(() => e.createPlacedObject(() => e.document.addPrefab(e.roomId, 'product')))]
+        ['Caja manipulable', mutate(() => e.createPlacedObject(() => e.document.addPrefab(e.roomId, 'product'))), undefined, undefined, undefined, 'sector.logistics-industrial']
       ]],
       ['Escenario', [
-        ['Recorridos y portales…', () => this.openSceneCatalog('tours'), '', canStudio],
-        ['Escanear con cámara…', () => this.studio('openScanner'), '', canStudio],
+        ['Recorridos y portales…', () => this.openSceneCatalog('tours'), '', canStudio, undefined, 'sector.tourism'],
+        ['Escanear con cámara…', () => this.studio('openScanner'), '', canStudio, undefined, 'sector.tourism'],
         ['Configurar entorno y funciones…', () => this.studio('configureEnvironment'), '', canStudio],
         ['Editar instalación', () => e.showInspectorTab('facility')],
         ['Plano de la instalación…', () => e.ctx?.studio?.openFacilityLayout(), '', () => Boolean(e.ctx?.studio?.openFacilityLayout)],
         ['Señalización en 3D', () => e.showInspectorTab('signage'), '', () => e.canEditDocument()],
         ['Señalización del piso…', () => this.openFloorPlan(e.selected), '', () => e.canEditDocument()],
-        ['Prácticas · Logística y manufactura', () => this.openWorkspace('practices')],
+        ['Prácticas · Logística y manufactura', () => this.openWorkspace('practices'), undefined, undefined, undefined, 'sector.logistics-industrial'],
         ['Catálogo de escenas…', () => this.openSceneCatalog()],
-        ['Construir con instrucciones…', () => e.sceneGuide && e.sceneGuide.open()],
+        ['Construir con instrucciones…', () => e.sceneGuide && e.sceneGuide.open(), undefined, undefined, undefined, 'sector.logistics-industrial'],
         ['Ver niveles del proyecto', () => this.openScenes()],
         ['Nuevo escenario', () => this.studio('newScene'), '', canStudio], ['Duplicar escenario…', () => this.studio('duplicateScene'), '', canStudio],
-        ['Crear nivel de ejemplos industriales', () => this.studio('createIndustrialExamples'), '', canStudio],
-          ['Crear escenarios CEDI avanzados', () => this.studio('createCediExamples'), '', canStudio],
-        ['Integrar robótica y vehículos en este nivel', () => this.studio('integrateRobotics'), '', canStudio],
-        ['Añadir almacén con misiones y recompensas', () => this.studio('addWarehouseMissionExperience'), '', canStudio],
+        ['Crear nivel de ejemplos industriales', () => this.studio('createIndustrialExamples'), '', canStudio, undefined, 'sector.logistics-industrial'],
+          ['Crear escenarios CEDI avanzados', () => this.studio('createCediExamples'), '', canStudio, undefined, 'sector.logistics-industrial'],
+        ['Integrar robótica y vehículos en este nivel', () => this.studio('integrateRobotics'), '', canStudio, undefined, 'sector.logistics-industrial'],
+        ['Añadir almacén con misiones y recompensas', () => this.studio('addWarehouseMissionExperience'), '', canStudio, undefined, 'sector.logistics-industrial'],
         ['Renombrar escenario…', () => this.studio('renameScene'), '', canStudio], ['Usar como escenario inicial', () => this.studio('setStartScene'), '', canStudio],
         ['Administrar o eliminar niveles…', () => e.openProjectContent()],
         null,
@@ -335,7 +336,7 @@ export default class EditorShell {
         const item = button('', () => this.run(action), 'ed-menu-item');
         item.setAttribute('role', checked ? 'menuitemcheckbox' : 'menuitem');
         const mark = node('span', 'ed-menu-mark'); item.appendChild(mark); item.appendChild(node('span', '', text)); item.appendChild(node('kbd', '', shortcut || ''));
-        popup.appendChild(item); items.push({node: item, enabled, checked, mark});
+        popup.appendChild(item); items.push({node: item, enabled, checked, mark,sector:definition[5]});
       });
       trigger.addEventListener('keydown', event => {
         if (['ArrowDown', 'ArrowUp'].includes(event.code)) { event.preventDefault(); event.stopPropagation(); this.openMenu(index, event.code === 'ArrowUp' ? -1 : 1); }
@@ -357,7 +358,8 @@ export default class EditorShell {
     this.closeMenus(); this.menuIndex = index; this.editor.clearNavigation();
     const menu = this.menus[index]; menu.popup.hidden = false; menu.trigger.setAttribute('aria-expanded', 'true');
     menu.items.forEach(item => {
-      item.node.disabled = Boolean(item.enabled && !item.enabled());
+      item.node.hidden=!permits(this.editor,item.sector);
+      item.node.disabled = item.node.hidden || Boolean(item.enabled && !item.enabled());
       if (item.checked) { const yes = Boolean(item.checked()); item.node.setAttribute('aria-checked', String(yes)); item.mark.textContent = yes ? '✓' : ''; }
     });
     if (focus) {

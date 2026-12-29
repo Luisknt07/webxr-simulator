@@ -34,7 +34,7 @@ export default class ProjectModuleManager {
     const enabled=new Set(enabledModules(profile,{viewer,moduleId:selection}).map(row=>row.id));
     const id=String(this.editor.currentProject&&this.editor.currentProject.id||'local');
     const content=profile.project?cloneData(profile.project):{};
-    return {...content,format:'smarttwin.project',version:1,id:content.id||'workspace.'+id,worldId:profile.worldId||profile.state&&profile.state.worldId||'world.workspace.'+(id.length<=150?id:hash(id)),modules:profile.modules.map(row=>({id:row.id,version:row.version,enabled:enabled.has(row.id),...(row.optional===undefined?{}:{optional:row.optional}),...(row.functions===undefined?{}:{functions:row.functions})})),entities:content.entities||[]};
+    return {...content,format:'smarttwin.project',version:1,id:content.id||'workspace.'+id,worldId:profile.worldId||profile.state&&profile.state.worldId||'world.workspace.'+(id.length<=150?id:hash(id)),modules:profile.modules.map(row=>({id:row.id,version:row.version,enabled:enabled.has(row.id)&&this.installed(row.id),...(row.optional===undefined?{}:{optional:row.optional}),...(row.functions===undefined?{}:{functions:row.functions})})),entities:content.entities||[]};
   }
   _session(){if(!this.session)this.session=createProjectSession({catalog:this.catalog,defaultFunctions:this.options.defaultFunctions||{},ports:this.options.ports||{},grants:this.options.grants||[]});return this.session;}
   sync({viewer=!this.editor.active}={}){
@@ -64,8 +64,13 @@ export default class ProjectModuleManager {
       return this.wanted===request;
     });
   }
-  availableModules(){return this.catalog.modules().map(module=>({id:module.id,version:module.version,title:module.metadata.title||module.metadata.folder||module.id,functions:module.functions.map(entry=>({id:entry.id,title:entry.metadata&&entry.metadata.title||entry.id}))}));}
+  installed(id){
+    const allowed=this.editor.ctx?.studio?.client?.capabilities?.modules;
+    return !allowed || allowed.some(module=>module.id===id);
+  }
+  availableModules(){return this.catalog.modules().filter(module=>this.installed(module.id)).map(module=>({id:module.id,version:module.version,title:this.editor.ctx?.studio?.client?.capabilities?.modules?.find(row=>row.id===module.id)?.name || module.metadata.title||module.metadata.folder||module.id,functions:module.functions.map(entry=>({id:entry.id,title:entry.metadata&&entry.metadata.title||entry.id}))}));}
   canShowLevel(moduleId){
+    if(moduleId && !this.installed(moduleId))return false;
     if(!moduleId||!this.hasProfile)return true;
     const row=this.profile.modules.find(module=>module.id===moduleId);if(!row||!row[this.viewer?'viewerEnabled':'editorEnabled'])return false;
     return !this.activeModuleId||moduleId===this.activeModuleId;
@@ -93,7 +98,7 @@ export default class ProjectModuleManager {
       this.wanted={identity,raw:this._raw(),viewer:false,selection:'',profile:this.profile};return this.profile;
     });
   }
-  enableModule(moduleId,{functions}={}){const installed=this.catalog.getModule(moduleId);if(!installed)return Promise.reject(Error('El módulo no está instalado en esta distribución.'));
+  enableModule(moduleId,{functions}={}){const installed=this.catalog.getModule(moduleId);if(!installed||!this.installed(moduleId))return Promise.reject(Error('El módulo no está instalado en esta distribución.'));
     return this.setProfile(profile=>{let row=profile.modules.find(entry=>entry.id===moduleId);if(!row){row={id:moduleId,version:installed.version,editorEnabled:true,viewerEnabled:true};profile.modules.push(row);}row.editorEnabled=true;if(functions!==undefined)row.functions=cloneData(functions);return profile;});}
   setModuleEnabled(moduleId,{editorEnabled,viewerEnabled}={}){return this.setProfile(profile=>{const row=profile.modules.find(entry=>entry.id===moduleId);if(!row)throw Error('El módulo no pertenece al proyecto.');if(editorEnabled!==undefined)row.editorEnabled=editorEnabled;if(viewerEnabled!==undefined)row.viewerEnabled=viewerEnabled;return profile;});}
   removeModule(moduleId){return this.setProfile(profile=>{profile.modules=profile.modules.filter(row=>row.id!==moduleId);if(profile.selectedModuleId===moduleId){profile.selectedModuleId='';profile.mode='mixed';}return profile;});}

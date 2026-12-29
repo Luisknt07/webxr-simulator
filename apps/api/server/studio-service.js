@@ -118,7 +118,7 @@ class StudioService {
     this.publicSceneId = ids?.[0] ?? null;
     this.exampleCatalogPath = options.exampleCatalogPath;
     this.projectionsDir = options.projectionsDir;
-    this.frameworkModulesRoot = options.frameworkModulesRoot;
+    this.frameworkModulesRoot = options.frameworkModulesRoot || process.env.SMARTTWIN_MODULES_ROOT;
     this.rate = new Map();
     this.roomChats = new Map();
     this.chatOrder = 0;
@@ -183,12 +183,15 @@ class StudioService {
       if (first) this.db.prepare("INSERT OR IGNORE INTO studio_settings VALUES('owner',?)").run(first.id);
     }
     const RoomWorkshop=require('./room-workshop.cjs');this.workshop=new RoomWorkshop(this);
+    const {InstallationModules} = require('./installation-modules.cjs');
+    this.modules = new InstallationModules(this);
     this.access = new ProjectAccess(this);
     const administrationPath = require('node:path').join(__dirname, 'studio-administration.js');
     if (require('node:fs').existsSync(administrationPath)) {
       const {StudioAdministration} = require(administrationPath); this.administration = new StudioAdministration(this);
     }
     const {FrameworkProjects} = require('./framework-projects.cjs'); this.frameworkProjects = new FrameworkProjects(this);
+    this.modules.migrate();
   }
 
   _owner(userId) {
@@ -491,7 +494,7 @@ class StudioService {
       const ownerConfigured=!!this.db.prepare("SELECT value FROM studio_settings WHERE key='owner'").get();
       send(200, {user: user && this._profile(user), configured: !!this.db.prepare('SELECT 1 FROM studio_users LIMIT 1').get(),
         registration: {enabled: ownerConfigured || this.allowBootstrapRegistration, invitationRequired: !!(ownerConfigured && this.administration && this.administration.policy().invitationOnly)},
-        capabilities: {sceneFeatures: this.administration?.featurePolicy() || {}, accounts: true, avatars: AVATAR_BASES, recovery: false, rooms: true, roomReceipts: true, roomTransport: 'http-poll',roomRealtime:this.media&&this.media.capabilities(),maxRoomParticipants:this.roomLimit,
+        capabilities: {modules:this.modules.publicList(), sceneFeatures: this.administration?.featurePolicy() || {}, accounts: true, avatars: AVATAR_BASES, recovery: false, rooms: true, roomReceipts: true, roomTransport: 'http-poll',roomRealtime:this.media&&this.media.capabilities(),maxRoomParticipants:this.roomLimit,
           checkpointVersion: 1, maxStateBytes: MAX_STATE_BYTES, sharedEditing: true, privateProjects: true, publicSceneCatalog: true}});
     } else if (parts.length === 1 && parts[0] === 'register' && method === 'POST') {
       if (!this.allowBootstrapRegistration && !this.db.prepare("SELECT value FROM studio_settings WHERE key='owner'").get()) fail(503, 'Configura el administrador con la herramienta local antes de registrar cuentas.', 'owner_setup_required');
@@ -550,7 +553,10 @@ class StudioService {
     } else {
       const user = this.user(req);
       this._expectedUser(req, user);
-      if(parts[0]==='practices'&&this.practices)return this.practices.handle(req,res,parts,method,body,user,send);
+      if(parts[0]==='practices'&&this.practices){
+        this.modules.assert('sector.logistics-industrial');
+        return this.practices.handle(req,res,parts,method,body,user,send);
+      }
       if (parts.length === 1 && parts[0] === 'users' && method === 'GET') {
         if (!this._owner(user.id)) fail(403, 'Solo la cuenta propietaria administra los permisos.', 'owner_required');
         send(200, {users: this.db.prepare('SELECT * FROM studio_users ORDER BY created_at,rowid').all().map(row => this._profile(row))});
@@ -647,11 +653,12 @@ class StudioService {
         const current = this.user(req); this._expectedUser(req,current);
         if (current.id !== user.id) fail(409, 'La cuenta cambió durante la solicitud.', 'session_changed');
         if(data.practice!==undefined){
+          this.modules.assert('sector.logistics-industrial');
           if(!this.practices)fail(400,'Este servidor no tiene el módulo de prácticas.');
           object(data.practice,32768);
         }
         const practice = data.practice ? this.practices.roomSetup(user,data.practice) : null;
-        const project = practice ? this.access.practiceRoomTemplate() : this.access.roomProject(user, data.projectId, data.projectRevision);
+        const project = practice ? this.access.practiceRoomTemplate() : this.access.roomProject(user, data.projectId, data.projectRevision, data.state?.lobby);
         if (!practice && this.access.roomSource(project.id)?.source_id==='practice-template') fail(400,'Configura la práctica antes de crear su sala.');
         this._compatible(project.id, project.revision);
         const sceneId = id(data.roomId);
@@ -659,7 +666,7 @@ class StudioService {
         if(data.state!==undefined&&!plain(data.state))fail(400,'Se esperaba un objeto JSON.');
         const payload = {...data.state}; delete payload.practice;
         if(practice)payload.practice=practice;
-        if(payload.lobby!==undefined && (practice || sceneId!=='hall' || !['artes','industria','turismo'].includes(payload.lobby)))
+        if(payload.lobby!==undefined && (practice || sceneId!=='hall' || !this.modules.publicList().some(row=>row.lobby===payload.lobby && row.id===this.modules.association(project.id)?.id)))
           fail(400,'El módulo no corresponde a esta sala.');
         const state = object(payload);
         this.access.checkQuota(user.id, Buffer.byteLength(state));
@@ -676,6 +683,7 @@ class StudioService {
         const code = text(data.code, 12, 12).toUpperCase();
         const room = this.db.prepare('SELECT * FROM studio_rooms WHERE code=? AND closed=0').get(code);
         if (!room) fail(404, 'Código de sala incorrecto o sala cerrada.', 'room_not_found');
+        if(!this.modules.visible(room.project_id))fail(403,'El módulo de la sala está desactivado.','module_disabled');
         // Active membership grants temporary project viewing through the host's
         // room code. Authoring still requires an explicit editor share.
         const previous = this.db.prepare('SELECT * FROM studio_members WHERE room_id=? AND user_id=?').get(room.id, user.id);

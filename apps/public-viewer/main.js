@@ -1,3 +1,4 @@
+import {lobbies} from '../../modules/lobbies.js';
 import samples from '../../packages/project-model/shared/tour-samples.cjs';
 import {mountGallery} from './Gallery.js';
 import {PUBLIC_SCENE_ID, PUBLIC_SCENE_IDS} from './GalleryData.mjs';
@@ -15,6 +16,8 @@ const experienceHeader=connectExperienceHeader(document.querySelector('.viewer-h
 const configuration = window.SMARTTWIN_PUBLIC_VIEWER_CONFIG || {};
 let activeBrowser = null, gallery = null, accessDialog = null, navigation = null, practiceURL = null;
 let accountUserId = '', sceneFeatures = configuration.sceneFeatures || {};
+let installed=configuration.modules;
+const available=id=>!installed || installed.some(row=>row.lobby===id);
 let loadingScene = null, warehouseFromLobby = false;
 async function travel(id, moduleId) {
   const ctx=activeBrowser?.context;
@@ -119,11 +122,18 @@ function clearTourLink(){
 }
 
 function showTours(screen){
-  byId('explore-turismo').hidden=sceneFeatures?.tour360===false;
-  byId('explore-artes').hidden=sceneFeatures?.sketch===false;
+  for (const row of lobbies) {
+    const link=byId('explore-'+row.id);
+    if(link)link.hidden=!available(row.id) || !!row.feature && sceneFeatures[row.feature]===false;
+  }
+  for(const id of ['explore-warehouse','explore-scenes'])byId(id).hidden=!available('industria');
+  for(const id of ['explore-demo','explore-scanner'])byId(id).hidden=!available('turismo');
+  document.querySelector('.home-shortcuts').hidden=!available('industria')&&!available('turismo');
+  document.querySelector('.welcome-demos').classList.toggle('solo',installed?.length===1);
+  document.body.classList.toggle('sector-only',!available('industria'));
   const host=document.querySelector('#'+screen+' .tour-picks');
   if(!host)return;
-  host.hidden=sceneFeatures?.tour360===false;
+  host.hidden=!available('turismo') || sceneFeatures?.tour360===false;
   if(host.hidden||host.childElementCount)return;
   const heading=document.createElement('h2');heading.textContent='Recorridos 3D';host.append(heading);
   const detail=document.createElement('small');detail.textContent='360° · Vídeo · Audioguía';heading.append(detail);
@@ -149,8 +159,11 @@ async function start(isCurrent, id = PUBLIC_SCENE_ID, profile) {
   if (!PUBLIC_SCENE_IDS.includes(id)) throw new Error('Esta demostración no está publicada.');
   await gallery.ready;
   if (!isCurrent()) return null;
+  if(!profile && id===PUBLIC_SCENE_ID && !available('turismo')) profile=lobbies.find(row=>available(row.id));
+  if(profile && !available(profile.id) || id!==PUBLIC_SCENE_ID && !available('industria') || id===PUBLIC_SCENE_ID && !profile && !available('turismo'))
+    throw Error('El módulo no está disponible en esta instalación.');
   if(profile?.feature && sceneFeatures[profile.feature]===false) throw Error('Este módulo está desactivado en esta instalación.');
-  const tourRequested=!profile && id===PUBLIC_SCENE_ID && sceneFeatures.tour360!==false && selectedTour();
+  const tourRequested=available('turismo') && !profile && id===PUBLIC_SCENE_ID && sceneFeatures.tour360!==false && selectedTour();
   if (accountUserId && !tourRequested && !profile && !warehouseFromLobby) {
     // The workspace player and editor resolve the same account original. It can
     // contain assets that the static viewer is deliberately unable to render.
@@ -175,6 +188,7 @@ async function start(isCurrent, id = PUBLIC_SCENE_ID, profile) {
       clearTourLink();
     }
     return await startDemo({configuration, snapshot, notice, profile, travel, warehouseFromLobby, openRooms: () => openRooms(id), openEditor, getVoiceUserId: () => accountUserId, onBrowser(browser) {
+      browser.context.installedModules=installed;
       browser.context.sceneFeaturePolicy = sceneFeatures;
       browser.context.publicSceneId = id;
       browser.context.publicCaptureSession = captureSession;
@@ -203,7 +217,8 @@ try {
   else editorLink.addEventListener('click',event=>{event.preventDefault();openAccess();});
   gallery = mountGallery({document, configuration, baseURI: document.baseURI, fetcher: (url, options) => fetch(url, options), workspaceURL, onAccess: openAccess,
     onStateChange(state) {
-      sceneFeatures = state.sceneFeatures || configuration.sceneFeatures || {};
+      installed=state.modules || configuration.modules;
+      sceneFeatures = {...(state.sceneFeatures || configuration.sceneFeatures || {}),...(!available('turismo')?{tour360:false}:{})};
       if(navigation)showTours(navigation.getStats().screen);
       accountUserId = state.backend && state.user ? state.user.id : '';
       const target = state.user && state.backend ? new URL('/play', document.baseURI).href : workspaceURL || '#workspace-access';
@@ -246,7 +261,7 @@ try {
   });
   window.smartTwinGallery = Object.freeze({getStats: () => ({...gallery.getStats(), screen: navigation.getStats().screen}), ready: gallery.ready});
   const follow = action => Promise.resolve(action()).catch(fail);
-  for (const id of ['artes','turismo','industria']) {
+  for (const {id} of lobbies) {
     byId('explore-'+id).addEventListener('click', () => follow(() => navigation.openDemo(PUBLIC_SCENE_ID,id)));
   }
   byId('explore-demo').addEventListener('click', () => follow(() => navigation.openDemo()));
@@ -270,6 +285,9 @@ try {
       closeScanner();
       return initial ? navigation.initial(hash) : navigation.restore(hash);
     }
+    await gallery.ready;
+    if(window.location.hash!==hash)return;
+    if(!available('turismo'))return navigation.home({history:'replace'});
     if (scanner) return; // popstate and hashchange can describe the same visit
     const session = scanner = new AbortController();
     const exit = () => {

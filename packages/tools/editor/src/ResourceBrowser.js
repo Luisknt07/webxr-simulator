@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {resourceSector} from './SectorLibrary.js';
 import catalog from '../../../../modules/logistica-industrial/contracts/resourceCatalog.js';
 import {createIndustrialPrefab} from '../../../../modules/logistica-industrial/functions/presentacion/runtime/IndustrialPrefabs.js';
 import {setEditorIcon} from './EditorIcons.js';
@@ -139,8 +140,11 @@ export default class ResourceBrowser {
     header.appendChild(tabs);
     const tours = button('Recorridos y portales', 'Crear y editar escenarios 360° y 3D, unir niveles con esferas o puertas', () => this._call('onTours'), 'studio-resource-tours');
     icon(tours, 'cube');
+    this.tourButton=tours;
     header.appendChild(tours);
-    const domainBar=node('nav','studio-resource-domains');domainBar.setAttribute('aria-label','Ámbito de los recursos');this.domainButtons=new Map();DOMAINS.forEach(([id,label])=>{const control=button(label,'Recursos para '+label.toLowerCase(),()=>{this.state.domain=id;this.state.folder='';this.state.scroll=0;this._stateChanged();},'studio-resource-domain');control.setAttribute('data-resource-domain',id);domainBar.appendChild(control);this.domainButtons.set(id,control);});header.appendChild(domainBar);
+    this.moduleButton=button('Herramientas del módulo','Funciones del módulo activo',()=>this._call('onModuleTools'),'studio-resource-tours');
+    header.appendChild(this.moduleButton);
+    const domainBar=this.domainBar=node('nav','studio-resource-domains');domainBar.setAttribute('aria-label','Ámbito de los recursos');this.domainButtons=new Map();DOMAINS.forEach(([id,label])=>{const control=button(label,'Recursos para '+label.toLowerCase(),()=>{this.state.domain=id;this.state.folder='';this.state.scroll=0;this._stateChanged();},'studio-resource-domain');control.setAttribute('data-resource-domain',id);domainBar.appendChild(control);this.domainButtons.set(id,control);});header.appendChild(domainBar);
     this.scenesButton = button('Escenarios', 'Abrir el catálogo de escenarios completos y las escenas del proyecto', () => this._call('onScenes'), 'studio-resource-scenes');icon(this.scenesButton,'cube');
     header.appendChild(this.scenesButton);
     this.scopeFilter = node('select', 'studio-resource-scope'); this.scopeFilter.setAttribute('aria-label', 'Archivos de la escena o de todo el proyecto');
@@ -299,9 +303,9 @@ export default class ResourceBrowser {
     // Documentation articles remain in the wiki. Only catalogue equipment and
     // actual project assets are resources; a missing model is never synthesized
     // into another equipment card from its theoretical illustration.
-    this.resources = catalog.applyOrganization(native.concat(this.entries.map(catalog.assetResource), catalog.projectResources(this.templates, this.scenes, this.widgets, this.missions)), this.organization);
+    this.resources = catalog.applyOrganization(native.concat(this.entries.map(catalog.assetResource), catalog.projectResources(this.templates, this.scenes, this.widgets, this.missions)), this.organization).filter(resource=>this._moduleAvailable(resource));
   }
-  _moduleAvailable(resource) {try {return !resource.moduleId || !this.options.isModuleAvailable || this.options.isModuleAvailable(resource.moduleId) === true;} catch (_) {return false;}}
+  _moduleAvailable(resource) {try {if(!this.options.isModuleAvailable)return true;const sector=resourceSector(resource);return !sector || this.options.isModuleAvailable(sector) === true;} catch (_) {return false;}}
   _insertionPermitted() {try {return !!(this.active && (!this.options.canInsert || this.options.canInsert()));} catch (_) {return false;}}
   _canInsert(resource) {return !!(this._moduleAvailable(resource) && resource.action && resource.status !== 'development' && (resource.action.type === 'scene' || this._insertionPermitted()));}
   _expandLibrary(expand) {const visit=rows=>rows.forEach(row=>{if(row.children&&row.children.length){this.states.library.expanded[row.id]=expand;visit(row.children);}});taxonomy.GROUPS.forEach(group => {this.states.library.expanded[group.id] = expand;visit(navigationNodes(group));}); this._stateChanged();}
@@ -340,6 +344,16 @@ export default class ResourceBrowser {
   _documentation(resource) {const link = resource.articleId || resource.documentationLinks && resource.documentationLinks[0] && resource.documentationLinks[0].articleId; if (link) return this._call('onDocumentation', {articleId: link, resourceId: resource.id});}
   _matchesDomain(resource){const domain=this.state.domain;if(!domain||domain==='all'||!DOMAIN_GROUPS[domain])return true;const group=taxonomy.location(resource).group;if(domain==='shared')return DOMAIN_GROUPS.shared.has(group);return DOMAIN_GROUPS[domain].has(group)||DOMAIN_GROUPS.shared.has(group);}
   render() {
+    const sector=this.options.currentModule?.() || '';
+    if(this.sector!==sector){
+      this.sector=sector;
+      this.clearPreview();
+      for(const state of Object.values(this.states)){state.domain='all';state.selected='';state.folder='';}
+      this.renderSignature='';
+    }
+    this.domainBar.hidden=!this._moduleAvailable({moduleId:'sector.logistics-industrial'});
+    this.tourButton.hidden=!this._moduleAvailable({moduleId:'sector.tourism'});
+    this.moduleButton.hidden=!sector || !this.options.onModuleTools;
     this._buildResources();
     const insertionAllowed = this._insertionPermitted(); if (insertionAllowed !== this.insertionAllowed) {this.insertionAllowed = insertionAllowed; this.clearPreview();}
     const context = typeof this.options.onSceneContext === 'function' ? this.options.onSceneContext() : null;

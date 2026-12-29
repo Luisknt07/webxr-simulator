@@ -1,3 +1,4 @@
+import {permits} from './SectorLibrary.js';
 import * as THREE from 'three';
 import schema from '../../../../modules/logistica-industrial/contracts/behaviors.js';
 import AssetThumbnails from './AssetThumbnails.js';
@@ -21,13 +22,16 @@ export default class SceneCatalogBrowser {
   constructor(editor) { this.editor = editor; this.source = 'included'; this.query = ''; this.difficulty = ''; this.mode = ''; this.family = ''; this.busy = false; }
   open(source = 'included') {
     if (this.dialog) { this.dialog.focus(); return; }
-    this.source = source; const editor = this.editor; editor.clearNavigation();
+    const editor = this.editor;
+    const allowed=key=>key==='included'?permits(editor,'sector.logistics-industrial'):key==='tours'?permits(editor,'sector.tourism'):true;
+    if(!allowed(source))source='project';
+    this.source = source; editor.clearNavigation();
     this.previousFocus = document.activeElement;
     const dialog = node('dialog', 'ed-scene-catalog ed-practice-catalog'); this.dialog = dialog; dialog.setAttribute('aria-label', 'Catálogo de escenas');
     const header = node('div', 'ed-scene-catalog-header'); const title = node('div'); title.appendChild(node('h2', '', 'Biblioteca de escenarios')); title.appendChild(node('p', '', 'Organiza tus niveles, explora ejemplos funcionales y crea escenarios desde una plantilla.')); header.appendChild(title);
     this.closeButton = button('Cerrar', () => this.close()); header.appendChild(this.closeButton); dialog.appendChild(header);
     const filters = node('div', 'ed-scene-catalog-filters'); this.sources = new Map();
-    [['project', 'Mis escenarios'], ['tours', 'Recorridos y portales'], ['included', 'Prácticas incluidas'], ['templates', 'Mis plantillas']].forEach(([id, label]) => { const control = button(label, () => { this.source = id; this.render(); }); this.sources.set(id, control); filters.appendChild(control); });
+    [['project', 'Mis escenarios'], ['tours', 'Recorridos y portales'], ['included', 'Prácticas incluidas'], ['templates', 'Mis plantillas']].forEach(([id, label]) => { const control = button(label, () => { this.source = id; this.render(); }); control.hidden=!allowed(id); this.sources.set(id, control); filters.appendChild(control); });
     this.search = node('input'); this.search.type = 'search'; this.search.placeholder = 'Buscar escena u objetivo…'; this.search.setAttribute('aria-label', 'Buscar escenas'); this.search.value = this.query; this.search.addEventListener('input', () => { this.query = this.search.value; this.render(); }); filters.appendChild(this.search);
     const select = (label, values, value, change) => { const control = node('select'); control.setAttribute('aria-label', label); [['', label]].concat(values).forEach(([id, text]) => { const option = node('option', '', text); option.value = id; control.appendChild(option); }); control.value = value; control.addEventListener('change', () => { change(control.value); this.render(); }); filters.appendChild(control); return control; };
     this.difficultyFilter = select('Todas las dificultades', Object.entries(DIFFICULTY_LABELS), this.difficulty, value => { this.difficulty = value; });
@@ -41,7 +45,7 @@ export default class SceneCatalogBrowser {
     footer.appendChild(button('+ Nuevo escenario', () => { this.close(); editor.studioTools.guard(() => editor.studioTools.newScene()); }, 'primary'));
     footer.appendChild(button('Otros proyectos…', () => { this.close(); editor.projectLibrary.open('levels'); })); dialog.appendChild(footer);
     footer.appendChild(button('Contenido y niveles…',()=>{this.close();if(editor.openProjectContent)editor.openProjectContent();}));
-    const play=document.createElement('a');play.className='ed-button';play.textContent='Jugar prácticas ↗';play.href='/play';play.target='_blank';play.rel='noopener';footer.appendChild(play);
+    const play=document.createElement('a');play.className='ed-button';play.textContent='Jugar prácticas ↗';play.href='/play';play.target='_blank';play.rel='noopener';if(allowed('included'))footer.appendChild(play);
     dialog.addEventListener('cancel', event => { event.preventDefault(); this.close(); });
     dialog.addEventListener('keydown', event => { event.stopPropagation(); if (event.code === 'Escape') { event.preventDefault(); this.close(); } else if (event.code === 'Tab') {
       const fields = Array.from(dialog.querySelectorAll('button,input,select')).filter(control => !control.disabled && !control.closest('[hidden]')); const index = fields.indexOf(document.activeElement);

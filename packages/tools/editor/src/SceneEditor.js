@@ -43,6 +43,7 @@ import CollisionWorld from '../../../render-three/src/CollisionWorld.js';
 import ConveyorAssembly from '../../../../modules/logistica-industrial/functions/bandas/runtime/ConveyorAssembly.js';
 import ObjectAssembly from './ObjectAssembly.js';
 import EquipmentPlacement from './EquipmentPlacement.js';
+import {editorSector,permits,resourceSector} from './SectorLibrary.js';
 import {industrialPrefabs} from '../../../../modules/logistica-industrial/functions/presentacion/runtime/IndustrialPrefabs.js';
 import behaviorSchema from '../../../../modules/logistica-industrial/contracts/behaviors.js';
 import {installNativeBehaviorAdapters} from './NativeBehaviorAdapters.js';
@@ -220,6 +221,7 @@ export default class SceneEditor {
     this.accessView = new ProjectAccessView(this);
     this.sharing = new ProjectSharing(this);
     this.projectLibrary = new ProjectLibrary(this.projectClient, {
+      moduleName:id=>this.ctx?.studio?.client?.capabilities?.modules?.find(row=>row.id===id)?.name || id,
       onOpen: (project, roomId) => this.openServerProject(project, roomId),
       listExamples: () => this.accessView.catalogEntries(this.accessView.user),
       openExample: async entry => {
@@ -249,7 +251,9 @@ export default class SceneEditor {
         createConfiguredPrefab: (resource, parameters) => resourcePresets.createConfiguredPrefab(resource, parameters),
         onExploreEquipment: resource => this.conveyorViewer && this.conveyorViewer.open(resource),
         onDocumentation: target => this.shell && this.shell.openDocumentation(target),
-        isModuleAvailable: moduleId => !this.projectModules || this.projectModules.canShowLevel(moduleId),
+        isModuleAvailable: moduleId => permits(this,moduleId),
+        currentModule: () => editorSector(this),
+        onModuleTools: () => this.projectModules?.open(),
         canInsert: () => Boolean(this.active && this.canEditDocument() && !this.loadingProject),
         onImport: () => this.assetInput.click(),
         onSceneContext: () => ({document: this.document, roomId: this.roomId}),
@@ -455,6 +459,7 @@ export default class SceneEditor {
   getSceneEntries({allModules=false} = {}) { return behaviorSchema.studio.sceneEntries(this.document).filter(entry => (!this.accessView || this.accessView.canVisit(entry.id || entry.roomId || ROOM_IDS[entry.index])) && (allModules || !this.projectModules || this.projectModules.canShowLevel(entry.moduleId))); }
   openProjectContent(){if(this.contentBrowser)this.contentBrowser.open();}
   async applyModuleFilter(){
+    this.renderAssets();
     const generation=this.projectGeneration,current=behaviorSchema.studio.sceneEntries(this.document).find(level=>level.id===this.roomId);
     if(!this.projectModules||!current||this.projectModules.canShowLevel(current.moduleId)){
       if(this.moduleHiddenRoot){if(this.moduleHiddenRoot===this.root)this.moduleHiddenRoot.visible=true;this.moduleHiddenRoot=null;}return;
@@ -568,6 +573,7 @@ export default class SceneEditor {
       this.toast('Equipo añadido. Selecciona sus sensores y PLC en la jerarquía; usa Probar y Variables y datos para operarlo.');
       return object;
     })));
+    this.prefabRow=prefabRow;
     this.hierarchy.appendChild(prefabRow);
     this.hierarchy.appendChild(button('+ Caja', 'Crear una caja manipulable para cargarla manualmente sobre la banda', () => this.perform(() => {
       const object = this.createPlacedObject(() => this.document.addPrefab(this.roomId, 'product'));
@@ -3110,6 +3116,7 @@ export default class SceneEditor {
   renderAssets() {
     if (!this.editorEnabled) return;
     if (this.shell && this.shell.documentation) this.shell.documentation.refreshContext();
+    if(this.prefabRow)this.prefabRow.hidden=!permits(this,'sector.logistics-industrial');
     if (this.resourceBrowser) {
       const studio = this.document.studio || {};
       this.resourceBrowser.setEntries(this.entries);
@@ -3159,6 +3166,7 @@ export default class SceneEditor {
   }
 
   async placeResource(resource, settings = {}) {
+    if(!permits(this,resourceSector(resource)))throw Error('El recurso no está disponible para este módulo.');
     const current = this.resourceBrowser && this.resourceBrowser.resources.find(row => resource && row.id === resource.id);
     if (!current || !this.active || this.loadingProject || !this.canEditDocument() || current.moduleId && this.projectModules && !this.projectModules.canShowLevel(current.moduleId)) return this.toast('El recurso requiere un módulo habilitado y permiso de edición.');
     resource = current;
@@ -3515,7 +3523,7 @@ export default class SceneEditor {
       if (this.accessView && this.accessView.enabled && options.accessGeneration !== this.accessView.identityGeneration) throw new Error('La cuenta cambió durante la preparación.');
       if(this.contentBrowser)this.contentBrowser.close(true);
       this.transientPractice=project.transientPractice===true;
-      this.currentProject = project.localImport||this.transientPractice?null:{id: project.id, name: project.name, revision: project.revision, access: project.access, storage:project.storage, allowedRoomIds: project.allowedRoomIds, publicSceneId: project.publicSceneId, librarySceneId: project.librarySceneId,
+      this.currentProject = project.localImport||this.transientPractice?null:{id: project.id, moduleId:project.moduleId, name: project.name, revision: project.revision, access: project.access, storage:project.storage, allowedRoomIds: project.allowedRoomIds, publicSceneId: project.publicSceneId, librarySceneId: project.librarySceneId,
         catalogOriginal: project.catalogOriginal, catalogView: project.catalogView};
       this.publicView = Boolean(project.access && project.access.canEdit === false);
       this.clearObjectClipboard();
@@ -3602,14 +3610,14 @@ export default class SceneEditor {
       let saved;
       if (!asCopy && project?.catalogOriginal) {
         saved = await this.projectClient.saveCatalogOriginal(project.catalogOriginal, projectName, document, project.revision);
-      } else if (asCopy || !project?.id) saved = await this.projectClient.createProject(projectName, document);
+      } else if (asCopy || !project?.id) saved = await this.projectClient.createProject(projectName, document, editorSector(this)||undefined);
       else saved = await this.projectClient.updateProject(project.id, projectName, document, project.revision);
       assertScope();
       // Imported file identities are immutable. Keep imports added during the
       // request while replacing saved base64 data with lightweight server URLs.
       const references = new Map(saved.document.imports.map(record => [record.id, record]));
       this.library.restoreImports(this.library.exportImports().map(record => references.get(record.id) || record));
-      this.currentProject = {id: saved.id, name: saved.name, revision: saved.revision, access: saved.access,storage:saved.storage,
+      this.currentProject = {id: saved.id, moduleId:saved.moduleId, name: saved.name, revision: saved.revision, access: saved.access,storage:saved.storage,
         catalogOriginal: saved.catalogOriginal, catalogView: saved.catalogView};
       this.projectName = saved.name;
       this.historicalRevision = null;

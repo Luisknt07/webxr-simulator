@@ -1,0 +1,11 @@
+{
+  "sector": "sector.education",
+  "name": "Educación",
+  "lobby": "educacion",
+  "summary": "Actividades y evaluación",
+  "tools": [
+    "assessment"
+  ],
+  "scenes": [],
+  "template": "demo/project.json"
+}
