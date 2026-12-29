@@ -16,7 +16,7 @@ import {mountPublicWorkshop} from './PublicWorkshop.js';
 import DemoOperationsPanel from './DemoOperationsPanel.js';
 import FacilityLayoutPanel from '../../modules/logistica-industrial/runtime/FacilityLayoutPanel.js';
 import FacilityLayoutBoard from '../../modules/logistica-industrial/runtime/FacilityLayoutBoard.js';
-import {PUBLIC_SCENE_IDS} from './GalleryData.mjs';
+import {PUBLIC_SCENE_IDS, studyEntries} from './GalleryData.mjs';
 
 const byId = id => document.getElementById(id);
 
@@ -27,7 +27,15 @@ function pose(ctx, mode) {
   if (!ctx.vrMode && ctx.desktopLook) {ctx.desktopLook.unlock(); ctx.desktopLook.reset();}
   const bounds = ctx.demo.simulation.facilityLayout?.mounted?.bounds;
   const within = (axis, value) => bounds ? THREE.Math.clamp(value, bounds.min[axis] + .45, bounds.max[axis] - .45) : value;
-  if (ctx.vrMode) {
+  if(ctx.industrialStudy){
+    const {spawn,view}=ctx.studyPose;
+    const point=mode==='overview' && !ctx.vrMode ? view : spawn;
+    const y=ctx.vrMode && ctx.xrReferenceSpaceType!=='local' ? 0 : point.y;
+    const camera=ctx.vrMode?ctx.cameraRig:ctx.camera;
+    camera.position.set(within('x',point.x),within('y',y),within('z',point.z));
+    if(ctx.vrMode)camera.position.y=y;
+    else camera.lookAt(0,1,0);
+  } else if (ctx.vrMode) {
     // Only the rig changes in XR. The native headset pose remains untouched.
     ctx.cameraRig.position.set(within('x', -6.4), ctx.xrReferenceSpaceType === 'local' ? 1.65 : 0, within('z', -8.6));
   } else if (mode === 'overview') {
@@ -45,7 +53,8 @@ import {warehouseReturn} from './HallModules.js';
 
 export async function startDemo({configuration, snapshot, notice, openRooms, openEditor, getVoiceUserId, onBrowser, warehouseFromLobby, travel}) {
   const sceneId = snapshot?.project?.publicSceneId, worldId = 'public-' + sceneId;
-  if (!PUBLIC_SCENE_IDS.includes(sceneId) || snapshot.project.id !== worldId) throw new Error('Este archivo no es una demostración pública autorizada.');
+  const study = studyEntries(configuration).find(row=>row.id===sceneId);
+  if ((!study && !PUBLIC_SCENE_IDS.includes(sceneId)) || snapshot.project.id !== worldId) throw new Error('Este archivo no es una demostración pública autorizada.');
   let ctx, recovery=null;
   function frameFailure(event) {
     if (!ctx || ctx.publicFrameFailure) return;
@@ -80,6 +89,7 @@ export async function startDemo({configuration, snapshot, notice, openRooms, ope
     onFrameRecovered: () => {if(ctx){ctx.publicPresentationFailure=null;notice('Imagen recuperada. Puedes continuar.');}},
     onContextLost: () => notice('Se ha interrumpido la imagen. Esperando la recuperación del navegador…'), onContextRestored: () => notice('Imagen recuperada. Puedes volver a entrar en RV.')});
   ctx = browser.context; ctx.room = 0; ctx.roomId = 'hall';
+  ctx.industrialStudy=study;
   const retireBrowser = onBrowser(browser);
   const {renderer, scene, camera, cameraRig, graphics, input} = ctx;
   let host, documentModel, lighting, operationsPanel,stopped = false, uiElapsed = 0, overview = false;
@@ -97,6 +107,12 @@ export async function startDemo({configuration, snapshot, notice, openRooms, ope
   };
   function focusMonitor(kind='browser') {
     const workshop = ctx.workshop,board=kind==='board';
+    if(study && workshop && !ctx.drivingVehicle && !workshop.items.some(row=>row.kind===kind)){
+      documentModel.addStudyPanel(kind,ctx.studyPose.spawn);
+      const editor=workshop.studio.editor;
+      editor.changeVersion=(editor.changeVersion||0)+1;
+      workshop.syncProjectSurfaces();
+    }
     const item = workshop?.items.find(row => row.kind === kind && row.type !== 'presentation');
     const panel = item && workshop.view.nodes.get(item.id);
     if (!panel || ctx.vrMode || ctx.drivingVehicle) {
@@ -139,7 +155,7 @@ export async function startDemo({configuration, snapshot, notice, openRooms, ope
     openMonitor:focusMonitor, actions:[
       {id:'missions',label:'Misiones',icon:'results',action:()=>ctx.demo?.warehouse?.openMissions(),getState:()=>({hidden:!ctx.demo?.warehouse?.missionTablet,pressed:!!ctx.demo?.warehouse?.opened && ctx.demo.warehouse.missionTablet?.reading==='Misiones de la demo'})},
       {id:'warehouse',label:'Tableta WMS',icon:'tablet',shortcut:'8',action:()=>ctx.demo?.warehouse?.toggle(),getState:()=>({hidden:!ctx.demo?.warehouse,pressed:!!ctx.demo?.warehouse?.opened,title:'Tableta WMS · 8'})},
-      {id:'dashboard',label:'Dashboard',icon:'scenes',action:()=>operationsPanel&&operationsPanel.open()}
+      {id:'dashboard',label:'Dashboard',icon:'scenes',action:()=>operationsPanel&&operationsPanel.open(),getState:()=>({hidden:!!study})}
     ]
   });
   const {closeMenu, openMenu, menuToggle, releaseTourInput} = controls;
@@ -152,8 +168,15 @@ export async function startDemo({configuration, snapshot, notice, openRooms, ope
   browser.onDispose(()=>{xrMenu.dispose();if(ctx.xrSceneMenu===xrMenu)delete ctx.xrSceneMenu;});
   ctx.beforeXRInput=()=>xrMenu.tick();browser.onDispose(()=>delete ctx.beforeXRInput);
   try {
-    // Only the approved industrial snapshot may load the logistics runtime.
     documentModel = new SelectedSceneDocument(snapshot, scene);
+    if(study){
+      ctx.roomId=documentModel.roomId;
+      const {spawns,entities}=documentModel.studio;
+      const marker=row=>documentModel.getObject(row?.objectId)?.position.clone();
+      const spawn=marker(spawns?.[0]) || new THREE.Vector3(0,0,8);
+      spawn.y=1.65;
+      ctx.studyPose={spawn,view:marker(entities?.find(row=>row.type==='camera')) || spawn};
+    }
     const finishes = new IndustrialFinishSystem(ctx, documentModel, {
       profiles: industrialPBR.PUBLIC_PROFILES, edges: industrialRendering.EQUIPMENT_EDGES,
       preserveMaps: true, stickers: false
@@ -171,7 +194,7 @@ export async function startDemo({configuration, snapshot, notice, openRooms, ope
     if (!host || stopped) return;
 
     const {workshop, surface: workshopBrowser} = mountPublicWorkshop(browser, documentModel, {
-      notice, close: closeMenu, openRooms, onGuide: () => ctx.vrMode ? xrMenu.open('guide') : openMenu('guide')
+      notice, project:study?snapshot.project:undefined, close: closeMenu, openRooms, onGuide: () => ctx.vrMode ? xrMenu.open('guide') : openMenu('guide')
     });
     const facilityBoard = new FacilityLayoutBoard(workshop, () => ctx.demo?.simulation);
     browser.onDispose(() => facilityBoard.dispose());
@@ -179,6 +202,12 @@ export async function startDemo({configuration, snapshot, notice, openRooms, ope
     workshop.tick();
     pose(ctx, 'walk');
     const updateReturn=warehouseFromLobby?warehouseReturn(browser,travel):null;
+    if(study){
+      const back=document.createElement('a');
+      back.href='#proyectos/industria';back.className='study-back';back.textContent='← Proyectos';
+      document.body.append(back);
+      browser.onDispose(()=>back.remove());
+    }
     if(updateReturn)ctx.returnToLobby=()=>travel('original-hall','industria');
     const xrHelp=new XRAccessDialog(ctx);browser.onDispose(()=>xrHelp.dispose());
     browser.mountXR(byId('xr-action'), {className: 'viewer-xr-button', spawn: [4, 0, 8],
@@ -189,8 +218,13 @@ export async function startDemo({configuration, snapshot, notice, openRooms, ope
     listen(byId('overview'), 'click', () => {const next = !overview; if (pose(ctx, next ? 'overview' : 'walk')) {overview = next; byId('overview').textContent = overview ? 'Volver a caminar' : 'Vista general';}});
     byId('overview').textContent = 'Vista general';
     listen(byId('drive'), 'click', toggleVehicle);
-    operationsPanel=new DemoOperationsPanel({document,window,operations:ctx.demo.operations,notify:notice,onStart:()=>ctx.demo.setPaused(false),onRestart:()=>{ctx.demo.restart();input.reset();notice('Escenario reiniciado. Autoriza las entradas desde recepción.');},onOpen:()=>{closeMenu();releaseTourInput();ctx.demoOperationsOpen=true;ctx.publicDialogOpen=true;},onClose:()=>{ctx.demoOperationsOpen=false;ctx.publicDialogOpen=false;input.reset();ctx.demo.driving.resetInput();}});
-    browser.onDispose(()=>operationsPanel.dispose());listen(byId('operations'),'click',()=>operationsPanel.open());
+    const hasVehicle=!!ctx.demo.stats().vehicle;
+    byId('operations').hidden=!!study;
+    byId('drive').hidden=!hasVehicle;
+    if(!study){
+      operationsPanel=new DemoOperationsPanel({document,window,operations:ctx.demo.operations,notify:notice,onStart:()=>ctx.demo.setPaused(false),onRestart:()=>{ctx.demo.restart();input.reset();notice('Escenario reiniciado. Autoriza las entradas desde recepción.');},onOpen:()=>{closeMenu();releaseTourInput();ctx.demoOperationsOpen=true;ctx.publicDialogOpen=true;},onClose:()=>{ctx.demoOperationsOpen=false;ctx.publicDialogOpen=false;input.reset();ctx.demo.driving.resetInput();}});
+      browser.onDispose(()=>operationsPanel.dispose());listen(byId('operations'),'click',()=>operationsPanel.open());
+    }
     listen(byId('pause'), 'click', () => {ctx.demo.setPaused(!ctx.demo.paused); input.reset();});
     function restoreDemonstration(automatic=false){
       const vehicleId=automatic&&ctx.demo.driving.id;
@@ -217,7 +251,7 @@ export async function startDemo({configuration, snapshot, notice, openRooms, ope
       byId('navigation-hint').textContent = driving ? '' : locked ? nearby ? 'F · Subir al montacargas    Shift · Correr    Esc · Liberar mouse' : 'W A S D · Caminar    Shift · Correr    Esc · Liberar mouse' : input.pointerLockUnavailable ? 'Mantén clic y arrastra · Mirar    W A S D · Caminar    Shift · Correr' : 'Clic en la escena · Mirar    W A S D · Caminar    Shift · Correr';
       setMenuActionLabel(byId('pause'),stats.paused ? 'Continuar' : 'Pausar'); byId('pause').setAttribute('aria-pressed', String(stats.paused));
       const robotProgress = (stats.robots || []).map((robot, index) => 'Robot '+(index+1)+': '+robot.completed+' cajas').join(' · ');
-      byId('demo-progress').textContent = ctx.publicFrameFailure ? 'Simulación interrumpida · Menú → Reiniciar.' : stats.paused ? 'Simulación en pausa · puedes seguir explorando.' : stats.vehicle && stats.vehicle.delivered >= 2 ? 'Dos pallets entregados · explora la estantería y consulta el monitor.' : stats.vehicle && stats.vehicle.carrying ? 'Pallet recogido · baja la carga y sigue la ruta hasta su destino.' : stats.belt && stats.belt.packages ? 'Pallet listo en la banda · alinea las horquillas y recoge la carga. '+robotProgress : robotProgress+' · Observa las dos líneas y consulta sus datos en el monitor.';
+      byId('demo-progress').textContent = ctx.publicFrameFailure ? 'Simulación interrumpida · Menú → Reiniciar.' : stats.paused ? 'Simulación en pausa · puedes seguir explorando.' : study ? study.name+' · '+stats.products+' en proceso' : stats.vehicle && stats.vehicle.delivered >= 2 ? 'Dos pallets entregados · explora la estantería y consulta el monitor.' : stats.vehicle && stats.vehicle.carrying ? 'Pallet recogido · baja la carga y sigue la ruta hasta su destino.' : stats.belt && stats.belt.packages ? 'Pallet listo en la banda · alinea las horquillas y recoge la carga. '+robotProgress : robotProgress+' · Observa las dos líneas y consulta sus datos en el monitor.';
       byId('reticle').classList.toggle('hovering', !!ctx.desktopControllerData.currentIntersection);
     }
     browser.setFrameHandler({

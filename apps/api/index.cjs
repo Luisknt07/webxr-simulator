@@ -9,6 +9,7 @@ const {playEntry}=require('../workspace/PlayRoute.cjs');
 const {sendStaticFile}=require('./static-response.cjs');
 const {accountPage}=require('./account-page.cjs');
 const {PUBLIC_DEMO_IDS}=require('../../projects/smarttwin/public-scenes.js');
+const publicStudies=require('../../modules/logistica-industrial/projects/public-studies.cjs');
 const ROOT=path.resolve(__dirname,'../..');
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 const ip=value=>String(value||'').replace(/^::ffff:/,'');
@@ -28,7 +29,13 @@ function artifact(directory,publicProfile){
  // atomically exchanges the artifact directory while this request starts.
  try{manifest=JSON.parse(fs.readFileSync(descriptor,'utf8'));manifestStamp=artifactStamp(fs.fstatSync(descriptor));}finally{fs.closeSync(descriptor);}
  if(!Array.isArray(manifest.files)||!manifest.files.length)throw Error('El artefacto requiere un manifiesto de archivos verificado.');
- if(publicProfile&&JSON.stringify(manifest.scenes)!==JSON.stringify(publicProfile===true?PUBLIC_DEMO_IDS:publicProfile))throw Error('Las demostraciones del visor no coinciden con las autorizadas.');
+ if(publicProfile){
+  // Accept both the original base edition and the full reviewed study pack.
+  const base=publicProfile===true?PUBLIC_DEMO_IDS:publicProfile;
+  const editions=[base];
+  if(base.includes('vr-robot-dispatch'))editions.push([...base,...publicStudies]);
+  if(!editions.some(ids=>JSON.stringify(manifest.scenes)===JSON.stringify(ids)))throw Error('Las demostraciones del visor no coinciden con las autorizadas.');
+ }
  const files=new Map();
  for(const entry of manifest.files){if(!entry||!relativePath(entry.path)||!/^([a-f0-9]{64})$/.test(entry.sha256)||files.has(entry.path))throw Error('El manifiesto de archivos no es válido.');files.set(entry.path,entry.sha256);}
  if(!files.has('index.html'))throw Error('Falta index.html en el manifiesto.');

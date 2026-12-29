@@ -132,7 +132,7 @@ La [demostración principal](https://luisknt07.github.io/webxr-simulator/#demost
 
 El [enlace directo a la bodega](https://luisknt07.github.io/webxr-simulator/#demostracion/vr-robot-dispatch) abre la escena completa. La pared de trabajo incluye el plano de la bodega, la pizarra de operaciones, el monitor web y la pantalla para compartir. El navegador solicita permiso al iniciar una captura. La portada y la galería cargan el entorno 3D solo al elegir la demostración.
 
-La biblioteca de proyectos se usa con sesión en `/editor`. GitHub Pages entrega las dos demostraciones en modo de solo lectura.
+Desde [Industria y logística](https://luisknt07.github.io/webxr-simulator/#proyectos/industria) se pueden abrir la Bodega y otros 24 escenarios industriales en modo de solo lectura. El catálogo público incluye la sala principal. Los proyectos de cuenta, la edición y el modo juego requieren Studio.
 
 - En **Proyectos y niveles → Modulares**, elige una plantilla y pulsa **Crear copia** o usa **Importar JSON**. Puedes descargar la copia con su estado para abrirla en su visor modular. Las plantillas originales se conservan.
 - En **Objetos del proyecto**, elige una entidad como una ruta o una evaluación. Puedes ocultar sus datos en el visor, bloquearla o eliminarla de la copia. Los objetos ocultos siguen disponibles para volver a mostrarlos desde esa lista.

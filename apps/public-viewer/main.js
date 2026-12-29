@@ -2,7 +2,7 @@ import {mountModuleProjects, localProject} from './ModuleProjects.js';
 import {lobbies} from '../../modules/lobbies.js';
 import samples from '../../packages/project-model/shared/tour-samples.cjs';
 import {mountGallery} from './Gallery.js';
-import {PUBLIC_SCENE_ID, PUBLIC_SCENE_IDS} from './GalleryData.mjs';
+import {PUBLIC_SCENE_ID, PUBLIC_SCENE_IDS, studyEntries} from './GalleryData.mjs';
 import {createWelcomeNavigation} from './WelcomeNavigation.mjs';
 import {connectExperienceHeader} from '../../packages/navigation-ui/ExperienceHeader.js';
 import {setMenuActionLabel} from '../../packages/navigation-ui/ExperienceMenu.js';
@@ -17,6 +17,8 @@ const experienceHeader=connectExperienceHeader(document.querySelector('.viewer-h
 const configuration = window.SMARTTWIN_PUBLIC_VIEWER_CONFIG || {};
 let activeBrowser = null, gallery = null, accessDialog = null, navigation = null, practiceURL = null;
 let accountUserId = '', sceneFeatures = configuration.sceneFeatures || {};
+const studies=studyEntries(configuration);
+const playable=[...PUBLIC_SCENE_IDS,...studies.map(row=>row.id)];
 let installed=configuration.modules;
 const available=id=>!installed || installed.some(row=>row.lobby===id);
 let projects, catalog;
@@ -92,14 +94,14 @@ function openEditor(sceneId) {
   const access = accountURL();
   if (!access) return openAccess('edit');
   const url = new URL('/editor', access);
-  url.searchParams.set('scene', sceneId);
+  url.searchParams.set(PUBLIC_SCENE_IDS.includes(sceneId)?'scene':'libraryScene', sceneId);
   url.searchParams.set('editScene', '1');
   window.location.assign(url.href);
 }
 
 function demoPlayURL(base, id) {
   const url = new URL('/play', base);
-  url.searchParams.set('scene', id);
+  url.searchParams.set(PUBLIC_SCENE_IDS.includes(id)?'scene':'libraryScene', id);
   return url;
 }
 
@@ -161,7 +163,7 @@ function showTours(screen){
 }
 
 async function start(isCurrent, id = PUBLIC_SCENE_ID, profile, local, standard=false) {
-  if (!PUBLIC_SCENE_IDS.includes(id)) throw new Error('Esta demostración no está publicada.');
+  if (!playable.includes(id)) throw new Error('Esta demostración no está publicada.');
   await gallery.ready;
   if (!isCurrent()) return null;
   if(!standard && !profile && id===PUBLIC_SCENE_ID && !available('turismo')) profile=lobbies.find(row=>available(row.id));
@@ -241,7 +243,7 @@ try {
     },
     async onStart(scene) {return navigation.openDemo(scene.id);}});
   navigation = createWelcomeNavigation({
-    demoIds: PUBLIC_SCENE_IDS,
+    demoIds: playable,
     showScreen(screen, {loading}) {
       projects?.hide();
       if (screen==='demo' || window.location.hash==='#inicio') projectHash=null;
@@ -288,7 +290,8 @@ try {
   }
   function projectPage(profile) {
     projects ||= mountModuleProjects({
-      state:()=>catalog, workspaceURL, launch, activity,
+      state:()=>catalog, workspaceURL, launch, activity, studies,
+      study:id=>follow(()=>navigation.openDemo(id)),
       tool:id=>byId('explore-'+id).click(),
       preview:id=>'projects/smarttwin/previews/'+id+'.png?v='+(configuration.previewVersions?.[id]||'1')
     });

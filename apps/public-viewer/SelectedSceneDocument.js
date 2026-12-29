@@ -6,7 +6,7 @@ import {facilityFinishSlot} from '../../modules/logistica-industrial/runtime/Fac
 import {physicalSurfaceMaterial} from '../../modules/logistica-industrial/runtime/FacilitySurfaceFinishes.js';
 
 const copy = value => JSON.parse(JSON.stringify(value));
-const PREFABS = new Set(['source', 'robot', 'conveyor', 'palletQueue', 'vehicle', 'product']);
+const PREFABS = new Set(['source', 'processor', 'robot', 'conveyor', 'palletQueue', 'vehicle', 'product']);
 const PRIMITIVES = new Set(['box', 'cylinder', 'sphere', 'plane']);
 
 function state(object, record) {
@@ -26,19 +26,20 @@ function defaults(object, ownerId) {
   object.userData.editorDefaultBehaviors = behaviorSchema.normalizeBehaviors(values);
 }
 
-/** Read-only format-1 adapter for this app's one approved snapshot. It has no
+/** Read-only format-1 adapter for the approved public snapshots. It has no
  * authoring, undo stack, asset importer, CAD engine, networking or persistence. */
 export default class SelectedSceneDocument {
   constructor(snapshot, scene) {
     const source = snapshot && snapshot.project && snapshot.project.document;
-    if (!source || source.format !== 'hello-webxr-editor' || source.version !== 1 || !source.rooms || !source.rooms.hall) {
+    const roomId = snapshot?.project?.publicSceneId==='inspection-sorting' ? 'sound' : 'hall';
+    if (!source || source.format !== 'hello-webxr-editor' || source.version !== 1 || !source.rooms || !source.rooms[roomId]) {
       throw new Error('La demostración no tiene un documento compatible.');
     }
-    this.roomId = 'hall'; this.objects = new Map(); this.additions = new Map();
+    this.roomId = roomId; this.objects = new Map(); this.additions = new Map();
     this.studio = copy(source.studio || {}); this.root = new THREE.Group();
-    this.root.name = 'Demostración pública · robot, banda y montacargas'; scene.add(this.root);
+    this.root.name = snapshot.project.name || 'Demostración industrial'; scene.add(this.root);
     try {
-      source.rooms.hall.additions.forEach(record => this.attach(record));
+      source.rooms[roomId].additions.forEach(record => this.attach(record));
       // Camera/spawn markers are authoring helpers, not objects in the lesson.
       [...(this.studio.entities || []), ...(this.studio.spawns || [])].forEach(value => {
         const object = this.getObject(value.objectId);
@@ -105,6 +106,18 @@ export default class SelectedSceneDocument {
     if (descriptor.prefab === 'conveyor' && createIndustrialPrefab.enforceOptions) createIndustrialPrefab.enforceOptions(content, behaviors.find(value => value.type === 'conveyor'));
     this.objects.set(record.id, object); this.additions.set(record.id, {id: record.id, roomId: this.roomId, descriptor, object, nodes, sourceRecord:record});
     return object;
+  }
+  // Older studies predate the editable workshop panels. Add them only to
+  // this runtime instance, near its entry, when the visitor requests one.
+  addStudyPanel(kind,spawn) {
+    const board=kind==='board', id=board?'custom-demo-workshop-board':'custom-study-browser';
+    if(this.getObject(id))return;
+    const config=behaviorSchema.defaultBehavior(board?'workshopBoard':'workshopBrowser');
+    config.width=1.9;
+    if(!board)Object.assign(config,{title:'Monitor web',startMode:'home',showAddress:true});
+    const panel=this.attach({id,descriptor:{type:behaviorSchema.workshop.surfaces.descriptorType},
+      position:[spawn.x+(board?-1.12:1.12),1.55,spawn.z-2.05],behaviors:[config]});
+    panel.updateWorldMatrix(true,true);
   }
   attachEquipmentTrial(roomId, record) {
     if (roomId !== this.roomId) throw new Error('La instalación cambió.');

@@ -27,13 +27,13 @@ export const demoFunction = defineFunction({
     const ctx = scope.port('platform.scene'), document = scope.port('platform.document');
     const collision = new CollisionWorld(ctx, document); ctx.collisionWorld = collision;
     const simulation = new SimulationRuntime(ctx, document, ctx.notify);
-    const operations=new PublicDemoOperations(simulation);
+    const operations=ctx.industrialStudy ? null : new PublicDemoOperations(simulation);
     const facilityView=new VehicleFacilityView(ctx);
     const driving = new VehicleDriving(ctx, simulation, {notify: ctx.notify,keepCabWarm:true,lightweightCab:true,quickStartOnEntry:true,facilityView});
     const visuals = new IndustrialVisuals(ctx, document, simulation);
     const equipmentStudy = new EquipmentStudyViewer(ctx, document, simulation, {notify:ctx.notify});
     const monitors = new LineMonitorSystem(ctx, document, simulation, {
-      extension: new PublicDemoReceptionDisplay(operations), quickEditor: createQuickEquipmentEditor(simulation)
+      extension: operations ? new PublicDemoReceptionDisplay(operations) : undefined, quickEditor: createQuickEquipmentEditor(simulation)
     });
     const vehicleEntry=new DemoVehicleEntry(ctx,simulation,driving);
     // Reuse authored messages and doors within the public scene.
@@ -50,7 +50,7 @@ export const demoFunction = defineFunction({
         presentation.run('el acceso a la cabina',()=>vehicleEntry.sync());
         if (session.paused) return;
         try{driving.beforeStep();}catch(error){error.smartTwinStage='controles del montacargas';throw error;}
-        try{operations.step(delta);simulation.execute(delta);}catch(error){error.smartTwinStage='flujo de materiales';throw error;}
+        try{operations?.step(delta);simulation.execute(delta);}catch(error){error.smartTwinStage='flujo de materiales';throw error;}
       },
       // The host can execute several 60 Hz physical steps per browser frame.
       // Follow the final pose and validate the draw banks once before rendering.
@@ -61,7 +61,7 @@ export const demoFunction = defineFunction({
         presentation.run('los indicadores visuales',()=>visuals.sync(document.roomId,delta,false));
         simulation.syncNativePresentation();
       },
-      restart() {session.warehouse?.dispose();interactions.stop();equipmentStudy.close(); driving.unmount(true); simulation.start(document.roomId, {initialStock:'strict'});operations.reset();mountWarehouse();interactions.start(document.roomId);monitors.invalidate(); presentation.reset(); session.paused = false; visuals.dirty = true;},
+      restart() {session.warehouse?.dispose();interactions.stop();equipmentStudy.close(); driving.unmount(true); simulation.start(document.roomId, {initialStock:'strict'});operations?.reset();mountWarehouse();interactions.start(document.roomId);monitors.invalidate(); presentation.reset(); session.paused = false; visuals.dirty = true;},
       setPaused(value) {session.paused = !!value; driving.resetInput(); if (session.paused) simulation.releaseHeldProducts();},
       stats() {
         const records = Array.from(simulation.records.values()), robotRecords = records.filter(record => record.components.robot);
@@ -73,14 +73,14 @@ export const demoFunction = defineFunction({
           robot: robots[0] || null, robots,
           racks: records.filter(record => record.components.palletQueue && record.components.palletQueue.config.rackSystem).length,
           monitors: monitors.entries.size,
-          belt: belt ? {id: belt.id, running: belt.components.conveyor.running, packages: belt.components.conveyor.packages.length, blocked: belt.components.conveyor.transferBlocked} : null,
+          belt: belt?.components.conveyor ? {id: belt.id, running: belt.components.conveyor.running, packages: belt.components.conveyor.packages.length, blocked: belt.components.conveyor.transferBlocked} : null,
           palletizer:assembly?{completed:assembly.assembly.completed,cartons:assembly.received,perPallet:assembly.config.capacity,limit:assembly.config.palletizeLimit}:null,
           vehicle: vehicle ? {id: vehicle.id, carrying: !!vehicle.components.vehicle.entry, delivered: vehicle.components.vehicle.delivered || 0, driving: driving.id === vehicle.id} : null};
       }
     };
     // Register cleanup before any attach/start operation can throw.
     function mountWarehouse(){
-      if(!ctx.renderer?.domElement?.ownerDocument?.body)return;
+      if(!operations || !ctx.renderer?.domElement?.ownerDocument?.body)return;
       const run=simulation.runSequence;
       session.warehouse=new DemoWarehouseTerminal(ctx,document,operations,{
         current:()=>ctx.demo===session&&simulation.runSequence===run,
@@ -93,8 +93,9 @@ export const demoFunction = defineFunction({
     // rig-aware render banks and actor-local immutable microfinish pooling.
     simulation.nativeManufacturedBatching=true;
     ctx.demo = session; simulation.start(document.roomId, {initialStock:'strict'});interactions.start(document.roomId); visuals.sync(document.roomId, 0, false);simulation.syncNativePresentation();
-    operations.syncRun();mountWarehouse();
-    driving.prepareCab(Array.from(simulation.records.values()).find(record=>record.components.vehicle));
+    operations?.syncRun();mountWarehouse();
+    const vehicle=Array.from(simulation.records.values()).find(record=>record.components.vehicle);
+    if(vehicle)driving.prepareCab(vehicle);
   }
 });
 

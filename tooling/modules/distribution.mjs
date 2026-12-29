@@ -45,6 +45,10 @@ export function planDistribution(root,ids) {
 export function publicFile(name,selected) {
   const has=id=>selected.some(row=>row.id===id);
   if(name==='cover.jpg')return has('sector.logistics-industrial');
+  const scene=/^projects\/smarttwin\/(?:scenes|previews)\/([a-z0-9-]+)\.(?:json|png)$/.exec(name);
+  if(scene && !['original-hall','catalog'].includes(scene[1]))return selected.some(row=>row.scenes.includes(scene[1]));
+  if(name==='covers/industria.webp')return has('sector.logistics-industrial');
+  if(name==='covers/artes.png'||name==='covers/artes-paisaje.png')return has('sector.arts');
   if(name.startsWith('covers/'))return selected.some(row=>name==='covers/'+row.lobby+'.jpg');
   if(!has('sector.logistics-industrial') &&
     /^(?:demo-scene\.js|industrial-area-light-data\.js|modules\/logistica-industrial\/assets\/(?:study|wms|robot-pilot)\/|projects\/smarttwin\/(?:scenes|previews)\/vr-robot-dispatch\.)/.test(name))return false;
@@ -139,7 +143,18 @@ export function distribute(ids,root=REPOSITORY,{studio=false}={}) {
     if(!publicFile(file.path,selected)){skipped+=buffer.length;continue;}
     if(file.path==='config.js')config=buffer.toString();
     else if(file.path==='index.html')html=buffer.toString();
-    else publish(file.path,buffer);
+    else if(file.path==='projects/smarttwin/scenes/catalog.json'){
+      const catalog=JSON.parse(buffer);
+      catalog.scenes=catalog.scenes.filter(item=>publicFile('projects/smarttwin/scenes/'+item.id+'.json',selected));
+      catalog.maxActive=catalog.includedCount=catalog.scenes.length;
+      publish(file.path,Buffer.from(json(catalog)));
+    }else publish(file.path,buffer);
+  }
+  if(!selected.some(row=>row.id==='sector.logistics-industrial')){
+    config=config.replace(/^  (sceneURLs|previewVersions|industrialStudies): (.*),$/gm,(_,key,value)=>{
+      const filtered=key==='industrialStudies'?[]:{'original-hall':JSON.parse(value)['original-hall']};
+      return '  '+key+': '+JSON.stringify(filtered)+',';
+    });
   }
   config+='\nwindow.SMARTTWIN_PUBLIC_VIEWER_CONFIG=Object.freeze({...window.SMARTTWIN_PUBLIC_VIEWER_CONFIG,modules:'+JSON.stringify(selected)+'});\n';
   html=html.replace(/config\.js\?v=[a-f0-9]+/,'config.js?v='+hash(config).slice(0,16))

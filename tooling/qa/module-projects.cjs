@@ -76,7 +76,9 @@ async function run(){
         for(const module of ['industria','artes','turismo','agropecuaria','alimentos','educacion']){
           await click('#explore-'+module);
           await wait('!document.getElementById("module-home").hidden && document.getElementById("module-photo").naturalWidth>0');
-          assert(await b.call(id=>location.hash==='#proyectos/'+id && !window.smartTwinViewer && document.querySelectorAll('#example-projects button').length>=3,module));
+          assert(await b.call(id=>location.hash==='#proyectos/'+id && !window.smartTwinViewer && (document.querySelectorAll('#library-cards .project-card').length>=3 || !document.querySelector('#module-first').hidden) && !document.querySelector('#library-cards [data-scene="medicion"],#library-cards [data-scene="web"],#library-cards [data-scene="board"]'),module));
+          await b.evaluate('Promise.all([...document.querySelectorAll("#library-cards img")].map(img=>{img.loading="eager";return img.decode()}))');
+          if(module==='artes'||module==='agropecuaria')await b.screenshot('module-projects-'+module);
           await click('.module-back');
           await wait('location.hash==="#inicio" && document.getElementById("module-home").hidden');
         }
@@ -84,8 +86,22 @@ async function run(){
         await wait('window.smartTwinViewer?.getStats().primaryRenders>=5');
         assert(await b.evaluate('!smartTwinViewer.getStats().moduleId && smartTwinViewer.context.editorRoots.hall.getObjectByName("xylophone").visible'));
         await visit('industria');
-        assert(await b.evaluate('document.querySelector("#example-projects").innerText.includes("Bodega") && document.querySelector("#example-projects").innerText.includes("Modo juego")'));
+        const expected=require('../../modules/logistica-industrial/projects/catalog.json').scenes;
+        const ids=await b.call(()=>[...document.querySelectorAll('#library-cards .project-card')].map(el=>el.dataset.scene));
+        assert.deepEqual(ids.sort(),[...expected,'game'].sort());
+        await b.evaluate('Promise.all([...document.querySelectorAll("#library-cards img")].slice(0,6).map(img=>img.decode()))');
         await b.screenshot('module-projects-industry');
+        await b.call(()=>{
+          const search=document.querySelector('#filter-library');
+          search.value='robotica';search.dispatchEvent(new Event('input'));
+        });
+        assert(await b.evaluate('document.querySelectorAll("#library-cards button:not([hidden])").length>=2'));
+        await b.call(()=>{
+          const search=document.querySelector('#filter-library'), category=document.querySelector('#library-category');
+          search.value='';category.value='Fundamentos';category.dispatchEvent(new Event('change'));
+        });
+        assert.equal(await b.evaluate('document.querySelectorAll("#library-cards button:not([hidden])").length'),9);
+        await b.call(()=>{const category=document.querySelector('#library-category');category.value='';category.dispatchEvent(new Event('change'));});
         for(const [width,height] of [[390,844],[320,568],[1024,768]]){
           await b.send('Emulation.setDeviceMetricsOverride',{width,height,mobile:width<500,deviceScaleFactor:1});
           assert(await b.evaluate('document.documentElement.scrollWidth<=innerWidth+1'));
@@ -96,6 +112,17 @@ async function run(){
           await click('#projects-show');
         }
         await b.send('Emulation.clearDeviceMetricsOverride');
+        await click('[data-scene="lab-merge"]');
+        await wait('window.smartTwinViewer?.getStats().sceneId==="lab-merge" && smartTwinViewer.getStats().primaryRenders>=5');
+        await b.evaluate('document.getElementById("menu-measure").click()');
+        await wait('smartTwinViewer.context.workshop.mode==="distance"');
+        await b.evaluate('document.getElementById("menu-monitor").click()');
+        await wait('smartTwinViewer.context.workshop.items.some(i=>i.kind==="browser" && i.showAddress)');
+        await b.screenshot('module-study-monitor');
+        await b.evaluate('document.getElementById("menu-sketch").click()');
+        await wait('smartTwinViewer.context.workshop.mode==="draw"');
+        await click('.study-back');
+        await wait('location.hash==="#proyectos/industria" && !document.getElementById("module-home").hidden');
         for(const base of ['empty','lobby']){
           await visit('artes');
           await submit('Prueba '+base,base);

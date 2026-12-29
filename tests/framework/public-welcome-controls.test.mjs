@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {lobbies} from '../../modules/lobbies.js';
 import samples from '../../packages/project-model/shared/tour-samples.cjs';
-import {PUBLIC_SCENE_ID, PUBLIC_SCENE_IDS} from '../../apps/public-viewer/GalleryData.mjs';
+import {PUBLIC_SCENE_ID, PUBLIC_SCENE_IDS, studyEntries} from '../../apps/public-viewer/GalleryData.mjs';
 
 const html=fs.readFileSync(new URL('../../apps/public-viewer/index.html',import.meta.url),'utf8');
 const main=fs.readFileSync(new URL('../../apps/public-viewer/main.js',import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'')
@@ -50,7 +50,7 @@ function fixture(configuration={},baseURI='https://studio.example/',ready=Promis
   },
   startDemo({snapshot}){publicDemos.push(snapshot.scene);return {};}
  });
- new Function('document','window','mountGallery','createWelcomeNavigation','console','fetch','connectExperienceHeader','setMenuActionLabel','PUBLIC_SCENE_ID','PUBLIC_SCENE_IDS','loadPublicDemo','samples','lobbies',main)(document,window,mountGallery,createWelcomeNavigation,{error:(...rows)=>errors.push(rows)},fetchScene,()=>({dispose(){}}),setMenuActionLabel,PUBLIC_SCENE_ID,PUBLIC_SCENE_IDS,loadPublicDemo,samples,lobbies);
+ new Function('document','window','mountGallery','createWelcomeNavigation','console','fetch','connectExperienceHeader','setMenuActionLabel','PUBLIC_SCENE_ID','PUBLIC_SCENE_IDS','studyEntries','loadPublicDemo','samples','lobbies',main)(document,window,mountGallery,createWelcomeNavigation,{error:(...rows)=>errors.push(rows)},fetchScene,()=>({dispose(){}}),setMenuActionLabel,PUBLIC_SCENE_ID,PUBLIC_SCENE_IDS,studyEntries,loadPublicDemo,samples,lobbies);
  return{elements,document,window,errors,navigationCalls,assignments,replacements,publicDemos,linkedTours,get galleryOptions(){return galleryOptions;},get creates(){return creates;}};
 }
 

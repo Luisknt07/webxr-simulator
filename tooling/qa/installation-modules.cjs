@@ -10,7 +10,9 @@ async function run(){
   const {dir,bytes,skipped}=distribute(['artes']);
   const site=path.join(dir,'public');
   assert.deepEqual(fs.readdirSync(path.join(dir,'registry/modules')).sort(),['artes','package.json']);
-  assert.deepEqual(fs.readdirSync(path.join(site,'covers')),['artes.jpg']);
+  assert.deepEqual(fs.readdirSync(path.join(site,'covers')).sort(),['artes-paisaje.png','artes.jpg','artes.png']);
+  assert.deepEqual(fs.readdirSync(path.join(site,'projects/smarttwin/scenes')).sort(),['catalog.json','original-hall.json']);
+  assert(!fs.readFileSync(path.join(site,'config.js'),'utf8').includes('industrial-lab-complete'));
   for(const file of ['cover.jpg','demo-scene.js','camera-scanner.js','modules/turismo/assets/clouds','packages/tools/ai','projects/smarttwin/scenes/vr-robot-dispatch.json'])
     assert(!fs.existsSync(path.join(site,file)),file);
   const fixture=await staticServer(site);

@@ -3,6 +3,14 @@ import publicExamples from '../../projects/smarttwin/public-scenes.js';
 export {filterSceneEntries, DIFFICULTY_LABELS, MODE_LABELS};
 export const PUBLIC_SCENE_IDS = publicExamples.PUBLIC_DEMO_IDS;
 export const PUBLIC_SCENE_ID = PUBLIC_SCENE_IDS[0];
+
+// Featured gallery and module studies share the player, but only approved,
+// bundled industrial projects can be opened directly from a URL.
+import studyIds from '../../modules/logistica-industrial/projects/public-studies.cjs';
+export function studyEntries(configuration) {
+  return (configuration.industrialStudies || []).filter(row=>studyIds.includes(row.id) &&
+    !PUBLIC_SCENE_IDS.includes(row.id) && configuration.sceneURLs?.[row.id]);
+}
 const identifier = /^[a-z0-9][a-z0-9-]{0,79}$/;
 const text = (value, fallback, length = 160) => typeof value === 'string' && value.trim() ? value.trim().slice(0, length) : fallback;
 

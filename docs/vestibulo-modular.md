@@ -14,7 +14,9 @@ La dirección de una portada tiene la forma `#proyectos/artes`. También funcion
 
 1. Abre **Crear proyecto**, escribe un nombre y elige **Lobby del módulo** o **En blanco**.
 2. Pulsa **Crear y abrir**. El lobby base conserva su configuración. En una copia de Studio se puede editar el espacio y probar sus estaciones al reproducir el proyecto. En una sesión grupal los portales ofrecen las actividades compatibles con el trabajo compartido.
-3. Vuelve a la portada y busca el nombre en **Mis proyectos**. Los ejemplos se consultan por separado en **Para explorar** y en la biblioteca de Studio.
+3. Vuelve a la portada y busca el nombre en **Mis proyectos**. La **Biblioteca de proyectos** permite buscar por nombre o por categoría. Las herramientas como Medición, Pizarra y Monitor web se abren dentro de las salas desde **Taller**. Los módulos sin proyectos ofrecen un acceso directo a la creación.
+
+**Industria y logística.** La biblioteca muestra 25 escenarios de simulación y el acceso a Modo juego, que requiere Studio. Incluye la Bodega, nueve prácticas de Fundamentos, automatización, robótica, CEDI, montacargas y el laboratorio completo. El visor carga cada escenario al abrir su tarjeta. Para volver usa **← Proyectos** o el botón Atrás del navegador. Las estaciones de medición y el monitor permanecen dentro de las escenas. Los tres archivos de autoría de [ejemplos industriales](../modules/logistica-industrial/projects/examples/README.md) agrupan varias de estas prácticas para importarlas en Studio.
 
 **Demostración pública.** Cada copia tiene un identificador en este navegador y su propio espacio de guardado para el taller. Usa **Guardar** dentro de la sala y recupera la vista desde el mismo control. La opción en blanco abre un recinto sin exposiciones. Conserva los datos del sitio para no perder tus copias. Las direcciones de las copias locales solo son válidas en el navegador y el sitio que las crearon.
 
@@ -71,6 +73,7 @@ node tooling/build/build.cjs --apps
 node --test tests/framework/module-lobbies.test.mjs tests/framework/welcome-navigation.test.mjs modules/artes/functions/atelier/contract.test.mjs
 node tooling/qa/module-projects.cjs
 node tooling/qa/module-projects.cjs --studio
+node tooling/qa/module-studies.cjs
 node tooling/qa/public-module-lobbies.cjs
 node tooling/qa/public-welcome-layout.cjs
 node tooling/qa/shared-module-lobbies.cjs industria

@@ -259,12 +259,28 @@ function makePlan(root, application, compilation, fresh = false) {
     const versioned = name => name + '?v=' + digest(content(name)).slice(0, 16);
     const catalogPath = 'projects/smarttwin/scenes/catalog.json', catalog = JSON.parse(read(root, catalogPath));
     const sceneURLs = {}, previewVersions = {};
-    const rows = PUBLIC_DEMO_IDS.map(id => {
+    // Only ship built-in, read-only studies from the module's checked-in catalogue.
+    // Never enumerate the project store or include editable project archives.
+    const industryPath = 'modules/logistica-industrial/projects/catalog.json';
+    const industry = safePath(root, industryPath, false) && JSON.parse(read(root, industryPath));
+    const studies = industry ? require('../../modules/logistica-industrial/projects/public-studies.cjs') : [];
+    if (new Set(studies).size !== studies.length || studies.some(id=>!industry.scenes.includes(id) || !/^[a-z][a-z0-9-]{0,79}$/.test(id))) error('invalid_studies','Invalid industrial catalogue.');
+    if(studies.length){
+      add('covers/industria.webp','modules/logistica-industrial/practices/configurable/assets/catalog/CEDI-02.webp');
+    }
+    if(safePath(root,'modules/artes/projects/catalog.json',false)){
+      add('covers/artes.png','projects/smarttwin/previews/original-photogrammetry.png');
+      add('covers/artes-paisaje.png','projects/smarttwin/previews/original-panorama2.png');
+    }
+    const rows = [...PUBLIC_DEMO_IDS,...studies].map(id => {
       const matches = Array.isArray(catalog.scenes) ? catalog.scenes.filter(item => item?.id === id) : [];
       if (matches.length !== 1 || matches[0].public !== true) error('invalid_public_catalog', 'Missing or duplicate public example: ' + id);
       const scenePath = 'projects/smarttwin/scenes/' + id + '.json', previewPath = 'projects/smarttwin/previews/' + id + '.png';
       const scene = JSON.parse(read(root, scenePath));
       if (scene.project?.publicSceneId !== id) error('invalid_public_scene', 'Mismatched public scene: ' + id);
+      if(studies.includes(id) && (!matches[0].included || matches[0].original || scene.project.access?.role!=='public' ||
+        scene.project.access.canEdit!==false || scene.project.access.canShare!==false || scene.project.document?.imports?.length!==0))
+        error('invalid_study','Not a built-in read-only study: '+id);
       add(scenePath, scenePath); add(previewPath, previewPath);
       sceneURLs[id] = versioned(scenePath);
       previewVersions[id] = digest(content(previewPath)).slice(0, 16);
@@ -276,11 +292,12 @@ function makePlan(root, application, compilation, fresh = false) {
     // The configuration hash also appears in the landing page.
     files.get('config.js').bytes = Buffer.from(content('config.js').toString('utf8').replace(/\r\n?/g, '\n')
       .replace('sceneURLs: {}', 'sceneURLs: ' + JSON.stringify(sceneURLs))
+      .replace('industrialStudies: []', 'industrialStudies: ' + JSON.stringify(rows.filter(row=>studies.includes(row.id)).map(({id,name,collection})=>({id,name,collection}))))
       .replace('previewVersions: {}', 'previewVersions: ' + JSON.stringify(previewVersions)));
     files.get('index.html').bytes = Buffer.from(content('index.html').toString('utf8').replace(
       /\b(src|href)="([^"?#]+\.(?:js|css|png|jpg))"/g, (tag, attr, name) => files.has(name) ? attr + '="' + versioned(name) + '"' : tag));
     add(catalogPath, null, Buffer.from(JSON.stringify({scenes: rows, maxActive: rows.length, requiresLogin: false, previewAllExamples: false, includedCount: rows.length}) + '\n'));
-    scenes = [...PUBLIC_DEMO_IDS];
+    scenes = rows.map(row=>row.id);
   } else if (application === 'core-empty') add('core.css', 'apps/core-empty/core.css');
   else {
     add('catalogue.html', 'apps/workspace/catalogue.html');

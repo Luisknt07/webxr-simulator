@@ -3,6 +3,7 @@
 window.SMARTTWIN_PUBLIC_VIEWER_CONFIG = Object.freeze(Object.assign({
   sceneURLs: {},
   previewVersions: {},
+  industrialStudies: [],
   backendAvailable: false,
   apiOrigin: '',
   workspaceURL: ''
