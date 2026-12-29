@@ -503,6 +503,13 @@ test('catalogue surfaces are common resources and room writes reference the save
   assert.throws(()=>server.apply(guest,room,{role:'observer'},draw(boardId)),error=>error.status===403);
   const snapshot=server.apply(guest,room,{role:'participant'},draw(boardId));
   assert(snapshot.items.some(item=>item.boardId===boardId));
+  const hostInk=server.apply(host,room,{role:'host'},draw(boardId));
+  const history=redo=>({action:'ink-history',boardId,redo});
+  assert.throws(()=>server.apply(guest,room,{role:'observer'},history(false)),e=>e.status===403);
+  const byAuthor=redo=>server.apply(guest,room,{role:'participant'},history(redo)).items.map(s=>s.id);
+  assert.deepEqual(byAuthor(false),[hostInk.id]);
+  assert.deepEqual(byAuthor(true),[snapshot.id,hostInk.id]);
+  assert.deepEqual(server.apply(host,room,{role:'host'},history(false)).items.map(s=>s.id),[snapshot.id]);
   const dimensions={action:'create',item:{kind:'measure',unit:'cm',dimension:true,metrics:{dimensions:[99,99,99]},
    points:[[1,0,-1],[3,0,-1],[1,1,-1],[1,0,2]]}};
   assert.throws(()=>server.apply(guest,room,{role:'observer'},dimensions),e=>e.status===403);
@@ -1093,6 +1100,54 @@ test('rubbing is local, survives a copy, and undoes all eraser packets without d
  }finally{w.dispose();}
 });
 
+test('undo and redo replay one gesture including mirror, whole erase and clearing one canvas',async()=>{
+ const {w,controller,scene}=fixture();
+ try{
+  const {id}=await w.create('board');
+  w.stationAction('draw',id);w.mirror=true;w.setBrush('highlight');w.tipMode='fine';
+  const aim=x=>{controller.position.x=x;scene.updateMatrixWorld(true);};
+  aim(-.4);w.press(controller);
+  for(let i=1;i<=8;i++){aim(-.4+i*.02);if(i===4)w.gesture.lastCommit-=500;w.tick();}
+  await w.release(controller);await w.queue;
+  const saved=w.captureDrawings();
+  assert.equal(saved.length,2);assert(saved.every(s=>s.mirror));
+  assert.equal(saved[0].pressure[0],0);assert.equal(saved.at(-1).pressure.at(-1),0);
+  await w.undoInk();assert.deepEqual(w.captureDrawings(),[]);
+  await w.redoInk();assert.deepEqual(w.captureDrawings(),saved);
+  w.useEraser();w.eraser.whole=true;aim(.34);w.press(controller);await w.release(controller);await w.queue;
+  assert.deepEqual(w.captureDrawings(),[]);
+  await w.undoInk();assert.deepEqual(w.captureDrawings(),saved);
+  await w.redoInk();assert.deepEqual(w.captureDrawings(),[]);
+  await w.undoInk();await w.clearBoard(id);await w.undoInk();
+  assert.deepEqual(w.captureDrawings(),saved);
+  await w.undoInk();w.setMode('draw');aim(.2);w.press(controller);await w.release(controller);await w.queue;
+  const next=w.captureDrawings();await w.redoInk();assert.deepEqual(w.captureDrawings(),next);
+  await w.undoInk();await w.redoInk();assert.deepEqual(w.captureDrawings(),next);
+ }finally{w.dispose();}
+});
+
+test('all tips can narrow, reset on 5 and replay fine or even marks',async()=>{
+ const {w,controller,scene}=fixture();
+ try{
+  const {id}=await w.create('board');w.stationAction('draw',id);
+  const aim=x=>{controller.position.x=x;scene.updateMatrixWorld(true);};
+  for(const brush of Object.keys(schema.sketch.brushes)){
+   w.setBrush(brush);
+   for(let i=0;i<65;i++)w.adjustTip(1);
+   assert.equal(w.tipWidth,brush==='spray' ? .001:.0002);
+   w.adjustTip(3);w.adjustTip(5);assert.equal(w.tipWidth,schema.sketch.tips[brush]/1000);
+   w.tipMode='fine';aim(0);w.press(controller);
+   for(let i=1;i<=20;i++){aim(i*.009);w.tick();}
+   await w.release(controller);await w.queue;
+   const s=w.captureDrawings().at(-1),points=s.spread||s.pressure;
+   assert.equal(s.brush,brush);assert(points[0]<Math.max(...points));assert(points.at(-1)<Math.max(...points));
+   w.tipMode='uniform';aim(.2);w.press(controller);aim(.25);w.tick();await w.release(controller);await w.queue;
+   const even=w.captureDrawings().at(-1);
+   if(brush!=='spray')assert.equal(even.pressure,undefined);
+  }
+ }finally{w.dispose();}
+});
+
 test('the sculpture eraser masks older paint on one object and preserves a new overpaint',async()=>{
  const {w,root}=fixture();
  try{
@@ -1100,7 +1155,7 @@ test('the sculpture eraser masks older paint on one object and preserves a new o
   root.add(mesh);
   const ray=x=>new THREE.Ray(new THREE.Vector3(x,0,1),new THREE.Vector3(0,0,-1));
   const dot=async x=>{await w.pointerStroke(null,ray(x),{pointerType:'mouse'},true).end(false);await w.queue;w.tick();};
-  w.setMode('pen3d');w.finish='metal';w.detail=.85;
+  w.setMode('pen3d');w.finish='metal';w.detail=.85;w.metalness=.68;w.roughness=.32;
   await dot(0);await dot(.1);
   const [a,b]=w.captureDrawings();
   const mat=s=>w.view.nodes.get(s.id).node.children[0].material;
@@ -1115,6 +1170,10 @@ test('the sculpture eraser masks older paint on one object and preserves a new o
   const baked=surfacePatch(mesh,a,'finish',[mask]);
   assert.equal(baked.material.uniforms.rubCount.value,1);
   assert.equal(baked.material.defines.BAKE_FINISH,1);
+  assert.equal(baked.material.uniforms.roughness.value,.32);
+  assert.equal(baked.material.uniforms.metalness.value,.68);
+  assert.throws(()=>schema.item({...a,metalness:12}));
+  assert.throws(()=>schema.item({...a,mirror:true}));
   baked.material.dispose();baked.geometry.dispose();
   w.setBrush('marker');await dot(0);
   assert.equal(mat(w.captureDrawings()[3]).uniforms.rubCount.value,0);
@@ -1122,6 +1181,9 @@ test('the sculpture eraser masks older paint on one object and preserves a new o
   assert.equal(mat(a).uniforms.rubs.value,null);
   w.useEraser();w.eraser.whole=true;await dot(0);
   assert.deepEqual(w.captureDrawings().map(s=>s.id),[b.id]);
+  await w.undoInk();w.tick();assert.deepEqual(w.captureDrawings(),[a,b]);
+  assert(w.view.nodes.get(a.id).node.children[0].renderOrder<w.view.nodes.get(b.id).node.children[0].renderOrder);
+  await w.redoInk();w.tick();assert.deepEqual(w.captureDrawings(),[b]);
  }finally{w.dispose();}
 });
 

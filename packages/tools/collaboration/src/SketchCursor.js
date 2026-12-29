@@ -203,7 +203,7 @@ export default class SketchCursor{
     const visible=this.feedbackUntil>performance.now()&&panel.canAdjust(this.w.dom.activeElement);
     if(this.feedback.hidden===visible)this.feedback.hidden=!visible;
     if(visible){
-      const label=(panel.wall?'Muro '+panel.wallWidth:Math.round((w.erasing?w.eraser.width:w.width)*1000)+' mm')+' · '+angle+'°';
+      const label=(panel.wall?'Muro '+panel.wallWidth:Math.round(w.tipWidth*10000)/10+' mm')+' · '+angle+'°';
       if(this.feedback.textContent!==label)this.feedback.textContent=label;
       const px=Math.min(this.win.innerWidth-119,Math.max(4,x-55)),py=y<98?y-43:y+22;
       this.feedback.style.transform='translate3d('+px+'px,'+Math.max(5,Math.min(this.win.innerHeight-39,py))+'px,0)';

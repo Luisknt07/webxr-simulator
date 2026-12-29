@@ -65,15 +65,26 @@ class RoomWorkshop{
   } catch (error) { this.db.exec('ROLLBACK'); throw error; }
  }
 
- apply(user,room,member,data){if(member.role==='observer'&&(!data||data.action!=='release'))fail(403,'El observador puede consultar las herramientas.');if(!data||!['create','transform','delete','edit-note','edit-measure','clear-board','lock','release','prepare-station','navigate','playback'].includes(data.action))fail(400,'Acción de taller no válida.');
+ apply(user,room,member,data){if(member.role==='observer'&&(!data||data.action!=='release'))fail(403,'El observador puede consultar las herramientas.');if(!data||!['create','transform','delete','edit-note','edit-measure','clear-board','ink-history','lock','release','prepare-station','navigate','playback'].includes(data.action))fail(400,'Acción de taller no válida.');
   const transient=data.action==='lock'||data.action==='release';
-  const receipt=mutateRoom(this.studio,room,user,transient?undefined:'workshop',data,()=>this._change(user,room,data,transient));
+  // History belongs to the authenticated participant. The client never
+  // supplies restored packets. Idempotent retries must not advance it twice.
+  const histories=this.histories??=new Map(),key=JSON.stringify([room.id,user.id]);
+  const pending={history:histories.get(key)||new schema.InkHistory(60)};
+  const receipt=mutateRoom(this.studio,room,user,transient?undefined:'workshop',data,()=>this._change(user,room,data,transient,pending));
+  if(pending.commit){
+   pending.commit();
+   histories.delete(key);histories.set(key,pending.history);
+   if(histories.size>32)histories.delete(histories.keys().next().value);
+  }
   return {...this.read(room.id),...receipt};
  }
- _change(user,room,data,transient){
+ _change(user,room,data,transient,pending){
   const current=this.read(room.id), previous=current.items||[];
   const managesStation = (data.action === 'prepare-station' || previous.some(item => item.stationSlot)) && this.projectPanels(room).managed;
-  const items = managesStation ? demoWorkshopPanels.sessionItems(previous) : previous;
+  let items = managesStation ? demoWorkshopPanels.sessionItems(previous) : previous;
+  const history=data.action==='ink-history';
+  const before=items.slice();
   const targetIndex=items.findIndex(v=>v.id===data.id),now=this.studio.now();let target=items[targetIndex],result={};
   if(schema.surfaces.parseId(data.id)) {
    if(!['navigate','clear-board','playback'].includes(data.action))fail(403,'Edita el panel en el editor del escenario.');
@@ -81,7 +92,7 @@ class RoomWorkshop{
    if(!surface)fail(404,'El panel no pertenece a este escenario.');
    if(!target||target.startUrl!==surface.startUrl)target=surface;
   }
-  const feature = schema.toolFeature(data.action === 'create' ? data.item?.kind : target?.kind);
+  const feature = schema.toolFeature(history?'stroke':data.action === 'create' ? data.item?.kind : target?.kind);
   let enabled;
   if ((feature && data.action !== 'release') || data.action === 'prepare-station') {
    enabled = sceneFeatures.resolve(this.studio.administration?.featurePolicy?.(),this.projectPanels(room).features);
@@ -99,6 +110,21 @@ class RoomWorkshop{
   const lock=target&&this.db.prepare('SELECT * FROM studio_workshop_locks WHERE room_id=? AND item_id=?').get(room.id,target.id);
   const looseCount=kind=>items.filter(value=>value.kind===kind&&!schema.surfaces.parseId(value.id)).length;
   if(data.action==='prepare-station'){if(user.id!==room.host_id)fail(403,'El creador prepara el espacio compartido.');if(managesStation)return {};let defaults;try{defaults=schema.stationItems(data.pose);}catch(e){fail(400,e.message);}const missing=defaults.filter(value=>(value.kind!=='board'||enabled.sketch)&&!items.some(item=>item.stationSlot===value.stationSlot));if(!missing.length&&current.stationPrepared)return {};for(const value of missing){if(schema.objectCount(items)>=schema.MAX_ITEMS||looseCount(value.kind)>=schema.KIND_LIMITS[value.kind])fail(409,'Libera una pizarra o pantalla antes de preparar el espacio.');items.push({...value,id:randomUUID(),ownerId:user.id,revision:1});}result.stationPrepared=true;
+  }else if(history){
+   if(typeof data.redo!=='boolean'||(data.boardId!==undefined&&typeof data.boardId!=='string'))fail(400,'Historial no válido.');
+   if(data.boardId){
+    const board=this.projectTarget(room,data.boardId)||items.find(s=>s.id===data.boardId);
+    if(board?.kind!=='board'||board.allowDrawing===false)fail(403,'La pizarra no admite cambios.');
+   }
+   let step;
+   try{step=pending.history.plan(items,data.boardId?'board:'+data.boardId:data.surface?'surface':'air',data.redo,user.id);}
+   catch(error){fail(409,error.message);}
+   if(!step)return {};
+   for(const {s} of [...step.drop,...step.put]){
+    if(s.ownerId!==user.id&&room.host_id!==user.id)fail(403,'Solo puedes recuperar tus propios trazos.');
+    if(current.moving.some(move=>move.id===s.id))fail(409,'Termina el movimiento antes de editar.');
+   }
+   items=step.items;pending.commit=step.commit;
   }else if(data.action==='create'){
    if(data.item?.kind!=='stroke'&&schema.objectCount(items)>=schema.MAX_ITEMS)fail(409,'La sala alcanzó el límite de elementos del taller.');
    let value;try{value=schema.item(data.item);}catch(e){fail(400,e.message);}
@@ -171,6 +197,9 @@ class RoomWorkshop{
   // stable so other clients can keep polling without downloading all strokes.
   if(transient)return result;
   this.saveItems(room, items, current.revision);
+  if(!history&&(data.action==='clear-board'||target?.kind==='stroke'||data.item?.kind==='stroke')){
+   pending.commit=()=>pending.history.record(data.action,data,before,items);
+  }
   if(result.stationPrepared)this.db.prepare('UPDATE studio_room_workshops SET station_prepared=1 WHERE room_id=?').run(room.id);
   return result;
  }

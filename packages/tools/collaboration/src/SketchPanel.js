@@ -2,8 +2,10 @@ import {formats} from './Artwork.js';
 import SketchCursor from './SketchCursor.js';
 import {paintStroke} from './SketchRender.js';
 import sketch from '../shared/sketch.cjs';
+import mountGuides from './SketchGuides.js';
 
 const icons={
+ redo:'M15 5l6 6-6 6m6-6H10q-6 0-6 7',
  expand:'M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6M4 4l6 6m4 4 6 6',
  plus:'M5 12h14M12 5v14',move:'M12 2v20M2 12h20M8 6l4-4 4 4M8 18l4 4 4-4M6 8l-4 4 4 4M18 8l4 4-4 4',
  marker:'M4 16 15 5l4 4L8 20H4zm9-9 4 4m-12 5 3 3m8-15 2-2 4 4-2 2M3 22h13',
@@ -45,7 +47,8 @@ function range(root,label,min,max,step,onchange) {
   slider.setAttribute('aria-label',label);
   slider.oninput=()=>onchange(Number(slider.value));
   const value=add(row,'output');
-  return (n,suffix,limit=max,name=label)=>{
+  return (n,suffix,limit=max,name=label,minimum=min)=>{
+    if(slider.min!==String(minimum))slider.min=minimum;
     if(slider.max!==String(limit))slider.max=limit;
     if(row.firstChild.nodeValue!==name){row.firstChild.nodeValue=name;slider.setAttribute('aria-label',name);}
     slider.value=n;value.textContent=n+suffix;
@@ -64,6 +67,13 @@ export default class SketchPanel {
     this.dom.defaultView.addEventListener('wheel',this.wheel,{capture:true,passive:false});
     this.wallWidth=12;this.wallTilt=0;this.wallOpacity=1;
     this.keyDown=e=>{
+      if((e.ctrlKey||e.metaKey)&&!e.altKey&&!e.isComposing&&!e.defaultPrevented&&
+         ['KeyZ','KeyY'].includes(e.code)&&!this.wall&&this.canAdjust(e.target,true)){
+        e.preventDefault();e.stopImmediatePropagation();this.dropKeys();
+        const redo=e.shiftKey||e.code==='KeyY';
+        if(!workshop.gesture)this.run(()=>redo?workshop.redoInk():workshop.undoInk());
+        return;
+      }
       if(e.code==='KeyB'&&!this.wall&&this.canAdjust(e.target)&&!e.repeat&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey&&
          !e.isComposing&&!e.defaultPrevented&&!workshop.gesture&&(workshop.mode!=='pen3d'||workshop.surfacePainting)){
         e.preventDefault();e.stopImmediatePropagation();this.dropKeys();
@@ -71,8 +81,9 @@ export default class SketchPanel {
         else workshop.useEraser();
         return;
       }
-      const match=/^(?:Digit|Numpad)([0-4])$/.exec(e.code);
-      const key=match?Number(match[1]):/^[0-4]$/.test(e.key)?Number(e.key):null;
+      const match=/^(?:Digit|Numpad)([0-5])$/.exec(e.code);
+      const digit=match?Number(match[1]):/^[0-5]$/.test(e.key)?Number(e.key):null;
+      const key=digit===5?0:digit;
       if(key==null||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey||e.isComposing||e.defaultPrevented||
         !this.canAdjust(e.target))return;
       e.preventDefault();e.stopImmediatePropagation();
@@ -163,7 +174,7 @@ export default class SketchPanel {
     for(const [name,width,opacity,hardness] of [['Detalle',.003,1,1],['Suave',.014,.4,.2],['Amplio',.045,.85,.68]]){
       button(presets,name,()=>{Object.assign(rubber,{width,opacity,hardness,angle:0});this.sync();});
     }
-    this.rubWidth=range(rubOptions,'Tamaño',1,120,1,n=>{rubber.width=n/1000;this.sync();});
+    this.rubWidth=range(rubOptions,'Tamaño',.2,120,.2,n=>{rubber.width=n/1000;this.sync();});
     this.strength=range(rubOptions,'Intensidad',10,100,5,n=>{rubber.opacity=n/100;this.sync();});
     this.hardness=range(rubOptions,'Dureza',0,100,5,n=>{rubber.hardness=n/100;this.sync();});
     this.resume=button(this.rubber,'Volver al pincel',()=>workshop.setMode(workshop.surfacePainting?'pen3d':'draw'),'brush',true);
@@ -191,20 +202,46 @@ export default class SketchPanel {
     this.line=choices(this.style,sketch.lines,'line',id=>{workshop.line=id;});
     this.sample=add(this.style,'canvas','sk-sample');this.sample.width=500;this.sample.height=64;
     const shortcuts=add(this.style,'div','sk-shortcuts');
-    for(const [key,label] of [['1','Afinar'],['2','Ampliar'],['3','Inclinar'],['4','Enderezar'],['0','Restablecer']]){
+    for(const [key,label] of [['1','Afinar'],['2','Ampliar'],['3','Inclinar'],['4','Enderezar'],['5','Restablecer']]){
       const item=add(shortcuts,'span');
       add(item,'kbd','',key);item.append(label);
     }
     this.toggleHint=add(shortcuts,'span');
     add(this.toggleHint,'kbd','','B');this.toggleHint.append('Borrador');
-    this.width=range(this.style,'Grosor',1,40,1,n=>{if(this.wall)this.wallWidth=n;else workshop.width=n/1000;this.sync();});
+    this.width=range(this.style,'Grosor',.2,40,.2,n=>{if(this.wall)this.wallWidth=n;else workshop.width=n/1000;this.sync();});
     this.opacity=range(this.style,'Opacidad',10,100,5,n=>{if(this.wall)this.wallOpacity=n/100;else workshop.opacity=n/100;this.sync();});
     const options=(root,title,values,key)=>{
       const label=add(root,'label','sk-select',title),select=add(label,'select');
       select.setAttribute('aria-label',title);
       for(const [id,text] of Object.entries(values))add(select,'option','',text.label||text).value=id;
-      select.onchange=()=>{workshop[key]=select.value;select.blur();this.sync();};
+      select.onchange=()=>{
+        if(key==='finish')workshop.roughness=workshop.metalness=undefined;
+        workshop[key]=select.value;select.blur();this.sync();
+      };
       return select;
+    };
+    this.tipMode=options(this.style,'Punta',{natural:'Natural',fine:'Afinada',uniform:'Uniforme'},'tipMode');
+    this.techniques=add(this.panel,'div','sk-techniques');
+    const techniques=[
+      ['Grafito de detalle','pencil',.8,.85,'multiply','fine'],
+      ['Sfumato · difuminar','brush',28,.55,'sfumato','natural'],
+      ['Sombra suave','spray',38,.25,'multiply','fine'],
+      ['Luz difusa','spray',24,.25,'screen','fine'],
+      ['Veladura de color','brush',22,.3,'soft-light','natural'],
+      ['Óleo de fondo','oil',38,.85,'normal','uniform'],
+      ['Pincel de detalle','brush',1.6,.9,'normal','fine']
+    ];
+    const preset=add(add(this.techniques,'label','sk-select','Técnica'),'select');
+    preset.setAttribute('aria-label','Técnica de pintura');
+    add(preset,'option','','Aplicar ajuste…');
+    for(const [title] of techniques)add(preset,'option','',title);
+    preset.onchange=()=>{
+      if(!preset.selectedIndex)return;
+      const [,brush,mm,opacity,blend,tipMode]=techniques[preset.selectedIndex-1];
+      preset.selectedIndex=0;preset.blur();
+      workshop.setBrush(brush);
+      Object.assign(workshop,{shape:'free',line:'solid',width:mm/1000,opacity,blend,tipMode});
+      this.sync();
     };
     this.tones=add(this.panel,'div','sk-tones');
     this.blend=options(this.tones,'Mezcla',sketch.blends,'blend');
@@ -212,6 +249,8 @@ export default class SketchPanel {
     this.material=add(this.panel,'div','sk-material');
     this.finish=options(this.material,'Acabado',sketch.finishes,'finish');
     this.detail=range(this.material,'Textura original',0,100,5,n=>{workshop.detail=n/100;this.sync();});
+    this.roughness=range(this.material,'Rugosidad',0,100,1,n=>{workshop.roughness=n/100;this.sync();});
+    this.metalness=range(this.material,'Metalizado',0,100,1,n=>{workshop.metalness=n/100;this.sync();});
     this.depthRow=add(this.panel,'div');
     this.depth=range(this.depthRow,'Distancia',.25,5,.05,n=>{workshop.depth=n;this.sync();});
     this.palette=add(this.panel,'div','sk-colors');
@@ -220,11 +259,18 @@ export default class SketchPanel {
       el.textContent='';el.style.background=hex;return el;
     });
     const footer=add(this.panel,'div','sk-row sk-foot');
-    const custom=add(footer,'label','sk-custom');
+    this.panel.insertBefore(footer,this.spaces);
+    const custom=add(this.panel,'label','sk-custom');
     this.color=add(custom,'input');this.color.type='color';this.color.dataset.walkKeys='true';this.color.setAttribute('aria-label','Color personalizado');
     this.hex=add(custom,'span');
     this.color.oninput=()=>this.setColor(this.color.value);
     this.undo=button(footer,'Deshacer',()=>this.run(()=>workshop.undoInk()),'undo',true);
+    this.redo=button(footer,'Rehacer',()=>this.run(()=>workshop.redoInk()),'redo',true);
+    this.undo.title='Deshacer · Ctrl + Z';this.redo.title='Rehacer · Ctrl + Y o Ctrl + Mayús + Z';
+    this.assist=button(footer,'Guías',()=>{
+      this.expanded=false;this.enlarge();this.sync();
+    },'expand',true);
+    this.assist.className='sk-assist';this.assist.title='Guías, espejo y foto de referencia';
     this.tip=add(this.panel,'div','sk-hint');
     this.drawButton=button(this.panel,'Volver a dibujar',()=>{this.expanded=false;this.sync();},'pencil',true);
     this.drawButton.className='sk-return';
@@ -358,12 +404,12 @@ export default class SketchPanel {
     this.w.ctx.input?.reset?.();
     this.expanded=true;this.sync();
   }
-  canAdjust(target){
+  canAdjust(target,history=false){
     const w=this.w;
     if(this.dom.hidden||w.ctx.vrMode||w.inputBlocked||!w.editable||this.exploring||this.sheet?.pan||
        w.panelGesture||w.meter.active||w.ctx.assistantPanelOpen||w.ctx.externalDevicePanelOpen||
        target?.isContentEditable||target?.closest?.('textarea,select,input:not([type=range]),[role=textbox]'))return false;
-    return !!this.wall||this.artBox.hidden&&(w.erasing||w.mode==='pen3d'||w.mode==='draw'&&w.shape!=='note');
+    return !!this.wall||this.artBox.hidden&&(w.erasing||w.mode==='pen3d'||w.mode==='draw'&&(history||w.shape!=='note'));
   }
   adjustTip(key){
     if(this.wall){
@@ -431,31 +477,39 @@ export default class SketchPanel {
     const e=w.eraser;
     this.rubOptions.hidden=e.whole;
     this.rub.title='Aclarar por zonas sin eliminar el trazo';
-    this.whole.title='Eliminar el trazo o la nota de forma permanente';
+    this.whole.title='Quitar el trazo o la nota completa';
     pressed(this.rub,!e.whole);pressed(this.whole,e.whole);
-    this.rubWidth(Math.round(e.width*1000),' mm');this.strength(Math.round(e.opacity*100),' %');this.hardness(Math.round(e.hardness*100),' %');
+    this.rubWidth(Math.round(e.width*10000)/10,' mm');this.strength(Math.round(e.opacity*100),' %');this.hardness(Math.round(e.hardness*100),' %');
     this.resume.querySelector('span').textContent='Volver a '+sketch.brushes[w.brush].toLowerCase();
     this.tones.hidden=wall||erasing||note||w.mode!=='draw';
+    this.techniques.hidden=this.tones.hidden;
+    this.tipMode.parentElement.hidden=wall||(!w.surfacePainting&&w.shape!=='free');
+    this.tipMode.value=w.tipMode;
+    this.assist.hidden=!!(wall||this.sheet||this.exploring||w.mode==='pen3d'||!w.canDrawBoard(w.selectedId));
     this.blend.value=w.blend;pressed(this.picker,!!w.pickingColor);
     this.material.hidden=wall||erasing||!w.surfacePainting;
     this.finish.value=w.finish;this.detail(Math.round(w.detail*100),' %');
+    const finish=sketch.finishes[w.finish];
+    this.roughness(Math.round((w.roughness??finish.roughness)*100),' %');
+    this.metalness(Math.round((w.metalness??finish.metalness)*100),' %');
     pressed(this.surfaceButton,w.surfacePainting);pressed(this.airButton,!w.surfacePainting);
     this.tools.querySelector('.sk-shape').hidden=w.surfacePainting;
     this.style.firstChild.hidden=wall||w.surfacePainting;
     this.depthRow.hidden=wall||w.mode!=='pen3d'||w.surfacePainting;
     this.depth(w.depth,' m');
     this.palette.hidden=erasing;this.color.parentElement.hidden=erasing;
-    this.undo.hidden=wall;this.apply.disabled=this.remove.disabled=!w.note;
+    this.undo.hidden=this.redo.hidden=wall;this.apply.disabled=this.remove.disabled=!w.note;
+    this.undo.parentElement.hidden=wall;
     if(this.text.value!==w.noteText)this.text.value=w.noteText;
     const color=note?w.paper:w.color;
     this.color.value=color;this.hex.textContent=color.toUpperCase();
     this.swatches.forEach(el=>{el.hidden=note?!sketch.papers.includes(el.title):sketch.papers.includes(el.title);pressed(el,el.title===color);});
-    const width=wall?this.wallWidth:Math.round(w.width*1000),opacity=wall?this.wallOpacity:w.opacity;
-    this.width(width,wall?'':' mm',wall?40:1000*sketch.maxWidth(w.brush),!wall&&w.brush==='spray'?'Abanico':'Grosor');this.opacity(Math.round(opacity*100),' %');
+    const width=wall?this.wallWidth:Math.round(w.width*10000)/10,opacity=wall?this.wallOpacity:w.opacity;
+    this.width(width,wall?'':' mm',wall?40:1000*sketch.maxWidth(w.brush),!wall&&w.brush==='spray'?'Abanico':'Grosor',wall?1:1000*sketch.minWidth(w.brush));this.opacity(Math.round(opacity*100),' %');
     const angle=wall?this.wallTilt:w.brushTilt;
     if(!note&&!erasing&&angle)this.status.textContent+=' · '+angle+'°';
     this.drawSample(wall?'spray':w.brush,wall||w.surfacePainting?'solid':w.line,color,1000*sketch.leanedWidth(width/1000,angle),opacity);
-    this.tip.textContent=erasing?(e.whole?'Toca una línea o nota para eliminarla. Esta opción no se puede deshacer.':'Frota varias veces para aclarar. Con Detalle recuperas el fondo en una pasada.'):
+    this.tip.textContent=erasing?(e.whole?'Toca una línea o nota para quitarla. Deshacer la recupera.':'Frota varias veces para aclarar. Con Detalle recuperas el fondo en una pasada.'):
       w.pickingColor?'Toca la obra para tomar ese color.':note?'Toca para colocar. Arrastra para mover.':
       wall?'Arrastra para pintar el muro.':w.surfacePainting?'Pinta sobre el objeto. Si sales del contorno, se corta el trazo.':
       w.mode==='pen3d'?'Ajusta la distancia y dibuja en el aire.':w.shape==='free'?'Escribe con el ratón, el dedo o un lápiz.':'Arrastra para colocar la forma.';
@@ -463,9 +517,15 @@ export default class SketchPanel {
       const mouse=!this.dom.defaultView?.matchMedia?.('(pointer: coarse)')?.matches;
       if(w.brush==='spray'&&(w.surfacePainting||w.mode==='draw')){
         this.tip.textContent='Mantén para cargar color. Pasa rápido para difuminar.'+(mouse?' Gira la rueda al pintar para abrir o cerrar el abanico.':'');
+      }else if(w.tipMode==='uniform'){
+        this.tip.textContent='El grosor se mantiene constante. Usa 1 y 2 para cambiarlo al dibujar.';
       }else if(sketch.flexible(w.brush)){
         this.tip.textContent='Despacio engrosa, rápido afina. El lápiz digital responde a presión e inclinación.'+(mouse?' Gira la rueda al pintar para regular la presión.':'');
       }
+    }
+    if(!this.tones.hidden&&w.blend==='sfumato'){
+      this.status.textContent='Difumino';
+      this.tip.textContent='Frota sobre un borde pintado para suavizarlo. Opacidad controla la mezcla. Elige Normal para volver al color.';
     }
     if(this.exploring){
       this.tip.textContent='Puedes cambiar de ángulo sin dejar trazos. Elige Dibujar para volver a usar la herramienta.';
@@ -480,13 +540,16 @@ export default class SketchPanel {
     const points=Array.from({length:44},(_,i)=>[i*.05-1.075,Math.sin(i/6)*.036,0]);
     const h=500*1.4/2.4;
     d.save();d.translate(0,32-h/2);
-    const pressure=sketch.flexible(brush)?points.map((_,i)=>Math.sin(Math.PI*i/(points.length-1))**1.3):undefined;
-    paintStroke(d,{brush,line,color,width:brush==='spray'?Math.min(.3,width*(this.wall ? .006:.00145)):width*.003,opacity,points,pressure,shape:'free'},500,h);
+    const pressure=sketch.flexible(brush)&&this.w.tipMode!=='uniform'?points.map((_,i)=>Math.sin(Math.PI*i/(points.length-1))**(this.w.tipMode==='fine'?2:1.1)):undefined;
+    const spread=brush==='spray'&&this.w.tipMode==='fine'&&!this.wall?
+      points.map((_,i)=>.12+.88*Math.sin(Math.PI*i/(points.length-1))):undefined;
+    paintStroke(d,{brush,line,color,width:brush==='spray'?Math.min(.3,width*(this.wall ? .006:.00145)):width*.003,opacity,points,pressure,spread,shape:'free'},500,h);
     d.restore();
   }
   closeSheet() {
     if(!this.sheet)return;
     this.sheet.end(true);
+    this.sheet.disposeGuides();
     this.sheet.stage.remove();
     this.sheet=null;
     this.root.classList.remove('sk-focused');
@@ -525,11 +588,9 @@ export default class SketchPanel {
     const factor=button(bar,'Ajustar a pantalla',()=>fit(1));
     button(bar,'Acercar',()=>fit(zoom+.5),'plus');
     const move=button(bar,'Desplazar papel',()=>{pan=!pan;pressed(move,pan);canvas.style.cursor=pan?'grab':'';},'move');
-    const guides=add(bar,'select','sk-guides');
-    guides.setAttribute('aria-label','Guía de composición');
-    for(const [id,label] of [['','Sin guía'],['thirds','Tercios'],['portrait','Retrato'],['grid','Cuadrícula']])add(guides,'option','',label).value=id;
-    guides.onchange=()=>{guide.dataset.grid=guides.value;guides.blur();};
+    const disposeGuides=mountGuides({w,bar,frame,guide,stage,add,button,pressed,range});
     button(bar,'Deshacer',()=>this.run(()=>w.undoInk()),'undo');
+    button(bar,'Rehacer',()=>this.run(()=>w.redoInk()),'redo');
     button(bar,'Cerrar vista ampliada',()=>this.closeSheet(),'close');
     const hit=e=>{
       const r=canvas.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;
@@ -543,7 +604,7 @@ export default class SketchPanel {
       input.stroke?.end(cancelled);
       if(canvas.hasPointerCapture(input.id))canvas.releasePointerCapture(input.id);
     };
-    this.sheet={stage,entry,id,end,canvas,get pan(){return pan;}};
+    this.sheet={stage,entry,id,end,canvas,disposeGuides,get pan(){return pan;}};
     this.root.classList.add('sk-focused');
     this.dom.body.classList.add('sketch-sheet-active');
     canvas.onpointerdown=e=>{

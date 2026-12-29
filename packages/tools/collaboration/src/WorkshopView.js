@@ -41,8 +41,9 @@ export default class WorkshopView{
    node.add(tool);
   }
   ['#1268b5','#e14343','#239866','#222222','#bd63c5','#e4a329'].forEach((color,i)=>this.button(node,item.id,'color:'+color,'●',-.99+i*.23,paletteY,.19,color));
-  this.button(node,item.id,'undo-stroke','Deshacer',.57,paletteY,.4);
-  this.button(node,item.id,'clear','Limpiar',1.02,paletteY,.4);
+  this.button(node,item.id,'undo-stroke','Deshacer',.43,paletteY,.29);
+  this.button(node,item.id,'redo-stroke','Rehacer',.75,paletteY,.29);
+  this.button(node,item.id,'clear','Limpiar',1.07,paletteY,.29);
   // Alternate two-row palette also works with the XR ray and direct touch.
   ['brush','width','line','shape','color','opacity','note','close'].forEach((key,i)=>{
    const face=this.button(node,item.id,'sketch:'+key,'',-.9+i%4*.6,i<4?-.92:paletteY,.56);
@@ -360,7 +361,7 @@ export default class WorkshopView{
    if (entry.signature === signature) continue;
    entry.signature = signature;
    if(item.canvasFormat && !this.workshop.roomId && !this.previewBoard && entry.painted && entry.painted.length<strokes.length &&
-      !strokes.slice(entry.painted.length).some((s,i)=>s.pressure&&s.brush!=='spray'&&s.strokeGroup===strokes[entry.painted.length+i-1]?.strokeGroup) &&
+      !strokes.slice(entry.painted.length).some((s,i)=>s.strokeGroup&&s.brush!=='spray'&&s.strokeGroup===strokes[entry.painted.length+i-1]?.strokeGroup) &&
       entry.painted.every((s,i)=>s===strokes[i] && s.shape!=='note')){
      for(let i=entry.painted.length;i<strokes.length;i++)this.paintMark(item,context,strokes[i],width,height);
    }else this.paintBoard(item,context,strokes,width,height);
@@ -404,7 +405,49 @@ export default class WorkshopView{
     context.stroke();
    }
  }
+ // Mix the existing colours beneath a feathered mask. Work on a padded
+ // crop in device pixels so the diffusion radius scales with PNG resolution.
+ soften(item,d,s,w,h,masks){
+   if(!d.canvas||!d.drawImage)return;
+   const {width,height}=d.canvas,size=item.canvasFormat?item.size:[2.4,1.4];
+   const k=width/size[0],ky=height/size[1];
+   const r=Math.max(s.width,...(s.widths||[]))*k*.5;
+   const sigma=Math.max(.65,r*.22),pad=Math.ceil(r+3*sigma+2);
+   let x0=width,y0=height,x1=0,y1=0;
+   for(const [x,y] of s.points){
+     const u=width*.5+x*k,v=height*.5-y*ky;
+     x0=Math.min(x0,u);x1=Math.max(x1,u);y0=Math.min(y0,v);y1=Math.max(y1,v);
+   }
+   if(s.mirror){x0=Math.min(x0,width-x1);x1=width-x0;}
+   const x=Math.max(0,Math.floor(x0)-pad),y=Math.max(0,Math.floor(y0)-pad);
+   const a=Math.min(width,Math.ceil(x1)+pad)-x,b=Math.min(height,Math.ceil(y1)+pad)-y;
+   if(a<=0||b<=0)return;
+   const sheet=this.softCanvas ||= this.dom.createElement('canvas');
+   if(sheet.width<a||sheet.height<b){
+     sheet.width=Math.ceil(a/128)*128;sheet.height=Math.ceil(b/128)*128;
+   }
+   const m=sheet.getContext('2d');
+   m.clearRect(0,0,a,b);m.save();
+   m.setTransform(width/w,0,0,height/h,-x,-y);
+   paintStroke(m,{...s,blend:'source-over',color:'#000000'},w,h,size);
+   m.globalCompositeOperation='destination-out';
+   for(const mask of masks||[])rubMask(m,mask.s,w,h,item.size);
+   m.restore();m.save();m.globalCompositeOperation='source-in';
+   if('filter' in m){
+     m.filter='blur('+sigma+'px)';
+     m.drawImage(d.canvas,x,y,a,b,0,0,a,b);
+   }else{
+     const small=this.softSample ||= this.dom.createElement('canvas');
+     small.width=Math.max(1,Math.round(a/(2*sigma)));small.height=Math.max(1,Math.round(b/(2*sigma)));
+     const sample=small.getContext('2d');sample.imageSmoothingQuality='high';
+     sample.drawImage(d.canvas,x,y,a,b,0,0,small.width,small.height);
+     m.drawImage(small,0,0,a,b);
+   }
+   m.restore();d.save();d.setTransform(1,0,0,1,0,0);
+   d.drawImage(sheet,0,0,a,b,x,y,a,b);d.restore();
+ }
  paintMark(item,d,s,w,h){
+   if(s.blend==='sfumato')return this.soften(item,d,s,w,h);
    if(s.brush!=='eraser')return paintStroke(d,s,w,h,item.canvasFormat?item.size:undefined);
    if(!d.canvas||!d.drawImage)return;
    // Replace only the rubbed pixels, including the original alpha, grid and
@@ -442,21 +485,29 @@ export default class WorkshopView{
    for(let i=0;i<strokes.length;i++){
     let s=strokes[i];
     if(s.shape==='note')continue;
-    if(s.pressure&&s.strokeGroup&&s.line==='solid'&&['pencil','brush','oil'].includes(s.brush)){
-     while(i+1<strokes.length && s.points.length<2048){
+    if(s.strokeGroup&&s.shape==='free'&&s.line==='solid'&&['marker','highlight','pencil','brush','oil'].includes(s.brush)){
+     let joined=false;
+     while(i+1<strokes.length){
       const next=strokes[i+1],end=s.points.at(-1);
-      if(!next.pressure||s.strokeGroup!==next.strokeGroup||s.ownerId!==next.ownerId||
+      if(!!next.pressure!==!!s.pressure||!!s.mirror!==!!next.mirror||s.strokeGroup!==next.strokeGroup||s.ownerId!==next.ownerId||
          next.color!==s.color||s.width!==next.width||s.opacity!==next.opacity||s.brush!==next.brush||s.blend!==next.blend||
-         next.line!==s.line||!end.every((v,k)=>v===next.points[0][k]))break;
-      const widths=s.widths||next.widths?
-        (s.widths||s.points.map(()=>s.width)).concat((next.widths||next.points.map(()=>next.width)).slice(1)):undefined;
-      s={...s,widths,points:s.points.concat(next.points.slice(1)),pressure:s.pressure.concat(next.pressure.slice(1))};
+         next.line!==s.line||!end.every((v,k)=>Math.abs(v-next.points[0][k])<.0001))break;
+      if(!joined){
+       s={...s,points:s.points.slice(),widths:s.widths?.slice(),pressure:s.pressure?.slice()};
+       joined=true;
+      }
+      if(s.widths||next.widths){
+       s.widths??=s.points.map(()=>s.width);
+       s.widths.push(...(next.widths||next.points.map(()=>next.width)).slice(1));
+      }
+      s.points.push(...next.points.slice(1));s.pressure?.push(...next.pressure.slice(1));
       i++;
      }
     }
     if(s.brush==='eraser'&&personal.has(s.ownerId))continue;
     const masks=personal.get(s.ownerId)?.filter(m=>m.index>i);
-    if(!masks?.length||!context.canvas)this.paintMark(item,context,s,width,height);
+    if(s.blend==='sfumato')this.soften(item,context,s,width,height,masks);
+    else if(!masks?.length||!context.canvas)this.paintMark(item,context,s,width,height);
     else{
       const sheet=this.personalInk ||= this.dom.createElement('canvas');
       if(sheet.width!==context.canvas.width||sheet.height!==context.canvas.height){
@@ -531,8 +582,9 @@ export default class WorkshopView{
    this.backing.getContext('2d').drawImage(c,0,0);
   }
   this.previewBoard=entry;
-  if(stroke.brush==='eraser'&&this.studio.room){
-    this.paintBoard(entry.item,d,[...this.workshop.items.filter(s=>s.boardId===entry.item.id),stroke],c.workshopLogicalWidth,c.workshopLogicalHeight);
+  if(stroke.brush==='eraser'&&this.studio.room||stroke.partSaved&&stroke.brush==='highlight'){
+    const live={...stroke,ownerId:this.studio.client.user?.id||'local'};
+    this.paintBoard(entry.item,d,[...this.workshop.items.filter(s=>s.boardId===entry.item.id),live],c.workshopLogicalWidth,c.workshopLogicalHeight);
   }else{
     this.paintMark(entry.item,d,stroke,c.workshopLogicalWidth,c.workshopLogicalHeight);
     if(stroke.brush==='eraser')for(const note of this.workshop.items){
@@ -735,7 +787,7 @@ export default class WorkshopView{
 
  releasePaper(){
   this.blankKey=null;
-  this.blankCanvas=this.rubCanvas=this.personalInk=null;
+  this.softSample=this.softCanvas=this.blankCanvas=this.rubCanvas=this.personalInk=null;
  }
  clear(){this.releasePaper();this.previewInk(null);this.ink.clear();this.backing=null;if(this.previewLine){this.disposeNode(this.previewLine);this.previewLine=null;}this.lastTick=0;if(this.pointer){this.disposeNode(this.pointer);this.pointer=null;this.tip=null;}for(const id of [...this.nodes.keys()])this.remove(id);if(this.group.parent)this.group.parent.remove(this.group);}
  dispose(){this.clear();}

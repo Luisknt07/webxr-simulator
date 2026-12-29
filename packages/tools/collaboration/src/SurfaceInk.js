@@ -90,7 +90,7 @@ function material(stroke,mesh) {
       baseMap:{value:source.map||null},normalDetail:{value:source.normalMap||null},cavity:{value:source.aoMap||null},
       baseSRGB:{value:source.map?.encoding===THREE.sRGBEncoding},relief:{value:source.normalScale||new THREE.Vector2(1,1)},
       detail:{value:stroke.detail??0},finish:{value:Object.keys(sketch.finishes).indexOf(stroke.finish)+1},
-      roughness:{value:finish?.roughness??.75},metalness:{value:finish?.metalness??0},
+      roughness:{value:stroke.roughness??finish?.roughness??.75},metalness:{value:stroke.metalness??finish?.metalness??0},
       strength:{value:stroke.opacity??1},tool:{value:variants[stroke.brush]||0}},
     extensions:{derivatives:true},transparent:true,depthTest:true,depthWrite:false,polygonOffset:true,
     polygonOffsetFactor:-1,polygonOffsetUnits:-1,side:THREE.DoubleSide,
@@ -557,7 +557,13 @@ export default class SurfaceInk {
     // Only marks below a rub are affected. Repainting is always possible,
     // and undoing a rub simply drops its mask (including the live preview).
     const rubs=new Map(),room=w.studio.room;
-    for(const entry of [...this.layers.values()].reverse()){
+    // Undo can reinsert a stroke below an existing mask. Bind order then
+    // differs from the persisted order, which must also match GLB export.
+    const order=new Map(w.items.map((s,i)=>[s.id,i]));
+    const layers=[...this.layers.values()].sort((a,b)=>(order.get(a.stroke.id)??Infinity)-(order.get(b.stroke.id)??Infinity));
+    this.paintOrder=0;
+    for(const layer of layers)layer.mesh?.traverse(o=>{if(o.isMesh)o.renderOrder=++this.paintOrder;});
+    for(const entry of layers.reverse()){
       const s=entry.stroke;
       if(s.brush==='eraser'){
         if(!rubs.has(s.surface))rubs.set(s.surface,[]);

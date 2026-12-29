@@ -174,17 +174,32 @@ la paleta para dejar la superficie libre. En RV, apunta a los útiles o abre
 Los trazos y las notas siguen a su pizarra cuando se mueve o gira. El autor de
 la pizarra y el anfitrión pueden limpiarla. Al escribir a mano alzada, los
 puntos se envían por lotes de hasta 128 muestras o cada 400 ms mientras hay
-movimiento. **Deshacer** elimina el último trazo propio de la herramienta activa
-con todos sus lotes.
+movimiento. **Deshacer** (Ctrl + Z) y **Rehacer** (Ctrl + Y o Ctrl + Mayús + Z)
+recorren los gestos completos, incluidos todos sus lotes. En Mac también se
+puede usar Cmd. Los botones están en Sketch, la vista ampliada y la paleta de RV.
+Cada pizarra y lienzo tiene su propio historial. La pintura en superficies y
+el dibujo en el aire se administran por separado. Un trazo nuevo descarta los
+pasos pendientes de rehacer en ese espacio. Guarda copias para conservar
+versiones de la obra al salir. Las copias contienen las marcas, no el historial
+de cambios. En la sala, el servidor conserva en memoria hasta 60 operaciones
+recientes por participante y espacio de dibujo.
 
 ### Retoques y composición
 
 Pulsa **B** para alternar entre la herramienta y el borrador. Si estás en **Lápiz 3D → Superficie**, **Borrar** trabaja sobre la escultura. Para usarlo en papel, selecciona el lienzo o la pizarra antes de pulsar **Borrar**. En RV puedes seleccionar el borrador y regularlo desde Sketch.
 
 - **Frotar** aclara únicamente la zona de contacto. Elige **Suave** para levantar luces poco a poco, **Detalle** para corregir contornos o **Amplio** para limpiar superficies. Ajusta el diámetro con **1** y **2**. La intensidad controla cuánto retiras y la dureza define el borde. Puedes deshacer la pasada y volver a pintar encima.
-- **Trazo completo** elimina la línea o la nota tocada de manera permanente. En una sala compartida solo puedes borrar tus trazos salvo que seas el anfitrión.
+- **Trazo completo** quita la línea o la nota tocada. Deshacer la devuelve a su posición en el orden de pintura. En una sala compartida solo puedes borrar tus trazos salvo que seas el anfitrión.
 - **Cuentagotas** toma el color del siguiente punto que toques en el lienzo o la pizarra. En **Mezcla** usa **Sombras** para oscurecer, **Luces** para iluminar y **Veladura** para modular el contraste. En la vista ampliada puedes elegir tercios, guía de retrato o cuadrícula y ampliar hasta el 800 %. Las guías quedan fuera del PNG.
 - **Acabado** aplica tinte, mate, satinado, metal o pátina a la próxima pincelada sobre una superficie. Sube **Textura original** para conservar matices de la foto y bájala para cubrir manchas. El visor simula reflejos de estudio. El GLB integra color, rugosidad y metalizado y conserva los mapas de normales y oclusión si el original los incluye. La iluminación del programa de destino cambia el brillo.
+
+### Práctica de retrato y paisaje
+
+1. Crea un lienzo vertical en **Sketch → Obras**. En la pestaña **Lienzo**, pulsa **Guías** para ampliar el papel. En el selector superior comienza con **1 · Proporción**. Marca el eje, la mandíbula y la altura de los ojos.
+2. Cambia a **2 · Rostro** y activa **Espejo**. Dibuja una ceja y observa cómo se repite en el otro lado. El espejo actúa sobre trazos nuevos y pasadas del borrador. Desactívalo antes de diferenciar la expresión o la iluminación de cada lado.
+3. Abre **Referencia** para superponer una foto local PNG, JPEG o WebP. Combina la escala y el desplazamiento con la guía, ajusta la opacidad o activa **Blanco y negro** para estudiar los valores. Al cerrar la vista se retira la foto. La referencia y las guías quedan fuera de las copias, la sala y el PNG.
+4. En **3 · Sombras** ensaya una luz lateral. Elige un color antes de aplicar **Técnica → Sombra suave**. Usa **Sfumato · difuminar** sobre los bordes pintados para mezclar tonos cercanos. Regula la intensidad con Opacidad. Cambia de pincel o vuelve a **Mezcla → Normal** para depositar color. Puedes aplicar veladuras y añadir luces con el pincel de detalle.
+5. Para un paisaje prueba **Perspectiva** y dirige los bordes de caminos y edificios al punto de fuga. Usa **Tercios** para componer el horizonte y **Cuadrícula** para comparar proporciones.
 
 ### Lienzos y esculturas
 
@@ -196,7 +211,9 @@ Para retocar una figura elige **Lápiz 3D → Superficie**. En RV abre **Obras**
 
 Elige **Libre** en la pizarra o el lienzo. Para pintar una escultura usa **Lápiz 3D → Superficie**. El grosor indica el ancho máximo de la herramienta.
 
-- **Teclado.** Pulsa **1** para afinar y **2** para ensanchar. **3** inclina la herramienta y **4** la endereza entre 0°, 30°, 45°, 60° y 75°. **0** recupera el tamaño inicial de la herramienta y la posición vertical. Puedes usar los números superiores o el teclado numérico, incluso con Sketch minimizado. Mantén una tecla para repetir el ajuste mientras arrastras. El indicador junto a la punta muestra el tamaño elegido y el ángulo. Al inclinar, la huella se estrecha. Los cambios se guardan por punto en los trazos libres. Las formas tienen un único grosor.
+- **Teclado.** Pulsa **1** para afinar y **2** para ensanchar. **3** inclina la herramienta y **4** la endereza entre 0°, 30°, 45°, 60° y 75°. **5** recupera el tamaño inicial y la posición vertical. También sirve **0**. Puedes usar los números superiores o el teclado numérico, incluso con Sketch minimizado. Mantén una tecla para repetir el ajuste mientras arrastras. El indicador junto a la punta muestra el ancho de contacto y el ángulo. Los cambios se guardan por punto en los trazos libres. Las formas tienen un único grosor.
+- **Punta.** Natural responde al gesto, Afinada acentúa la entrada y la salida y Uniforme mantiene el ancho. El aerosol regula su abanico. En el lienzo y sobre esculturas las herramientas de contacto bajan hasta 0,2 mm y el aerosol hasta 1 mm. El detalle visible depende de la resolución de la textura, del zoom y de la escala del objeto.
+- **Escultura.** Elige un acabado base y regula **Rugosidad** y **Metalizado** para la próxima pincelada. Elige otro acabado para recuperar sus valores predeterminados. Los dos parámetros quedan en las copias editables y se aplican al generar el material del GLB.
 - **Ratón y dedo.** Un movimiento lento ensancha el trazo y uno rápido lo afina cuando el dispositivo no mide presión. El pincel y el óleo afinan la salida al levantar. Con el botón izquierdo pulsado gira la rueda hacia arriba para presionar más o hacia abajo para aligerar. Al soltar se restablece la respuesta automática.
 - **Lápiz digital.** Si el dispositivo comunica presión e inclinación, aumenta la presión para abrir las cerdas y tumba el lápiz para afinar la huella.
 - **RV.** La compresión y el ángulo de la punta regulan el ancho por contacto. A distancia se usa el gatillo analógico cuando el mando lo proporciona.

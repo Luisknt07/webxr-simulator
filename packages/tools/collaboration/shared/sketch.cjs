@@ -9,7 +9,7 @@ const colors = ['#162731','#64748b','#ffffff','#1268b5','#159dcc','#0a9589','#23
   '#f2c12e','#e97824','#e14343','#ca387a','#bd63c5','#7249bd','#3d4bb8','#88503a'];
 const papers = ['#ffe382','#a1f1c5','#a9ddff','#ffb4cd','#d6baff','#ffc190'];
 const tips = {marker:8,pencil:3,brush:14,oil:24,highlight:24,spray:110,eraser:14};
-const blends = {normal:'Normal',multiply:'Sombras',screen:'Luces','soft-light':'Veladura'};
+const blends = {normal:'Normal',multiply:'Sombras',screen:'Luces','soft-light':'Veladura',sfumato:'Difuminar'};
 // Linear material channels. The original scan remains the substrate.
 const finishes = {
   tint:{label:'Tinte',roughness:.74,metalness:0},
@@ -21,11 +21,12 @@ const finishes = {
 const noteSize = [.46,.29];
 const clamp = (x,a,b)=>Math.max(a,Math.min(b,x));
 
-const flexible=brush=>brush==='brush'||brush==='oil'||brush==='pencil';
+const flexible=brush=>['brush','oil','pencil','marker','highlight'].includes(brush);
+const minWidth=brush=>brush==='spray'||brush==='wall' ? .001:.0002;
 const maxWidth=brush=>brush==='spray' ? .24 : brush==='eraser' ? .12 : .04;
 const widthAt=(stroke,index)=>stroke.widths?.[index]??stroke.width;
 // Project the contact across the stroke as the artist leans the tool.
-const leanedWidth=(width,degrees=0)=>Math.max(.001,Math.round(width*Math.cos(degrees*Math.PI/180)*10000)/10000);
+const leanedWidth=(width,degrees=0,brush)=>Math.max(minWidth(brush),Math.round(width*Math.cos(degrees*Math.PI/180)*10000)/10000);
 // Normal component of the load. Retain a fine line at grazing angles.
 function tipLoad(pressure,cosine=1){
   return clamp(pressure,0,1)*(.22+.78*clamp(cosine,0,1));
@@ -37,17 +38,26 @@ function footprint(brush,p){
 
 function adjustedTip(brush,width,angle,key){
   const angles=[0,30,45,60,75];
-  if(key===0)return {width:(brush==='wall'?12:tips[brush])/1000,angle:0};
+  if(key===0||key===5)return {width:(brush==='wall'?12:tips[brush])/1000,angle:0};
   if(key===3||key===4){
     const i=clamp(angles.indexOf(angle)+(key===3?1:-1),0,angles.length-1);
     return {width,angle:angles[i]};
   }
-  const n=Math.round(width*1000);
-  const step=Math.max(1,Math.round(n*(key===1 ? .2:.25)));
-  return {width:clamp((n+(key===1?-step:step))/1000,.001,maxWidth(brush)),angle};
+  const n=Math.round(width*10000);
+  const step=n<=20&&brush!=='wall'?2:Math.max(10,Math.round(n*(key===1 ? .02:.025))*10);
+  return {width:clamp((n+(key===1?-step:step))/10000,minWidth(brush),maxWidth(brush)),angle};
 }
 
 function validate(input,out) {
+  if(input.mirror!==undefined){
+    if(input.mirror!==true||!out.boardId||input.shape==='note')throw Error('Simetría no válida.');
+    out.mirror=true;
+  }
+  for(const key of ['roughness','metalness']){
+    if(input[key]===undefined)continue;
+    if(!input.finish||!Number.isFinite(input[key])||input[key]<0||input[key]>1)throw Error('Material no válido.');
+    out[key]=input[key];
+  }
   if(input.brush==='eraser'){
     if(!(out.boardId||out.surface)||input.shape!=='free'||input.line!=='solid'||
        !Number.isFinite(input.hardness)||input.hardness<0||input.hardness>1)
@@ -86,7 +96,7 @@ function validate(input,out) {
   }
   if(input.widths!==undefined){
     if(out.shape!=='free'||!Array.isArray(input.widths)||input.widths.length!==out.points.length||
-       input.widths.some(v=>!Number.isFinite(v)||v<.001||v>maxWidth(out.brush)))throw Error('Anchos de pincel no válidos.');
+       input.widths.some(v=>!Number.isFinite(v)||v<minWidth(out.brush)||v>maxWidth(out.brush)))throw Error('Anchos de pincel no válidos.');
     out.widths=input.widths.map(v=>Math.round(v*10000)/10000);
   }
   if(input.spread!==undefined){
@@ -142,3 +152,4 @@ function outline(shape,a,b,right=[1,0,0],up=[0,1,0]) {
 }
 
 module.exports={blends,finishes,adjustedTip,widthAt,leanedWidth,maxWidth,flexible,tipLoad,footprint,brushes,lines,shapes,colors,papers,tips,noteSize,validate,notePoint,insideNote,editNote,outline,distance,mix};
+module.exports.minWidth=minWidth;

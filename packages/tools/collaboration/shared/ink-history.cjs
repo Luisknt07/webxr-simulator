@@ -1,0 +1,71 @@
+'use strict';
+
+// Keep only changed, immutable packets. Positions are relative to the sheet,
+// so undoing on one canvas never reorders marks on a different canvas.
+const scope=s=>s.boardId?'board:'+s.boardId:s.surface?'surface':'air';
+const marks=(items,key)=>items.filter(s=>s.kind==='stroke'&&scope(s)===key);
+const packets=(list,predicate)=>list.flatMap((s,index)=>predicate(s)?[{s,index}]:[]);
+const group=(a,b)=>a.strokeGroup&&a.strokeGroup===b.strokeGroup&&a.ownerId===b.ownerId&&a.surface===b.surface;
+
+class InkHistory {
+ constructor(limit=Infinity){
+  this.layers=new Map();
+  this.limit=limit;
+ }
+ layer(key){
+  if(!this.layers.has(key))this.layers.set(key,{past:[],future:[]});
+  return this.layers.get(key);
+ }
+ record(action,data,before,after){
+  if(action==='restore-local-drawings'){this.layers.clear();return;}
+  if(action==='open-artwork'&&!data.board){this.layers.delete('surface');return;}
+  const created=action==='create';
+  if(created?data.item?.kind!=='stroke':!['delete','clear-board','edit-note'].includes(action))return;
+  const target=created?after.at(-1):before.find(s=>s.id===data.id);
+  if(!target)return;
+  if(action==='delete'&&target.kind==='board')this.layers.delete('board:'+target.id);
+  if(target.kind!=='stroke'&&action!=='clear-board')return;
+  const key=action==='clear-board'?'board:'+data.id:scope(target);
+  const removed=created?[]:packets(marks(before,key),s=>action==='clear-board'||s.id===target.id||action==='delete'&&group(s,target));
+  const added=created?[{s:target,index:marks(after,key).length-1}]:
+   action==='edit-note'?packets(marks(after,key),s=>s.id===target.id):[];
+  if(!added.length&&!removed.length)return;
+  const {past,future}=this.layer(key),last=past.at(-1);
+  future.length=0;
+  if(created&&last&&!last.removed.length&&group(target,last.added[0].s))last.added.push(...added);
+  else past.push({added,removed});
+  if(past.length>this.limit)past.shift();
+ }
+ // Plan before persistence. Move the history cursor only after the save commits.
+ plan(items,key,redo,owner){
+  const layer=this.layers.get(key),stack=redo?layer?.future:layer?.past;
+  const ink=marks(items,key);
+  let change=stack?.at(-1);
+  if(!change&&!redo){
+   const last=ink.slice().reverse().find(s=>s.ownerId===owner);
+   if(last)change={added:packets(ink,s=>s===last||group(s,last)),removed:[]};
+  }
+  if(!change)return null;
+  const drop=redo?change.removed:change.added,put=redo?change.added:change.removed;
+  const ids=new Set(drop.map(p=>p.s.id)),current=new Map(ink.map(s=>[s.id,s]));
+  if(drop.some(({s})=>current.get(s.id)?.revision!==s.revision)||
+     put.some(({s})=>current.has(s.id)&&!ids.has(s.id)))throw Error('La obra cambió en otra sesión.');
+  const next=ink.filter(s=>!ids.has(s.id));
+  for(const {index,s} of put)next.splice(index,0,s);
+  // Preserve unrelated tools and other boards in their original order.
+  const result=[];
+  let cursor=0;
+  for(const s of items){
+   if(s.kind!=='stroke'||scope(s)!==key)result.push(s);
+   else if(cursor<next.length)result.push(next[cursor++]);
+  }
+  for(;cursor<next.length;cursor++)result.push(next[cursor]);
+  return {items:result,drop,put,commit:()=>{
+   stack?.pop();
+   const destination=this.layer(key)[redo?'past':'future'];
+   destination.push(change);
+   if(destination.length>this.limit)destination.shift();
+  }};
+ }
+}
+module.exports=InkHistory;

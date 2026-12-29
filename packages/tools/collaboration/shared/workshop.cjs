@@ -58,7 +58,7 @@ function item(input){
   }
   if(input.kind==='stroke'){
     out.width=input.width??.008;
-    if(!Number.isFinite(out.width)||out.width<.001||out.width>sketch.maxWidth(input.brush))fail('Grosor no válido.');
+    if(!Number.isFinite(out.width)||out.width<sketch.minWidth(input.brush)||out.width>sketch.maxWidth(input.brush))fail('Grosor no válido.');
     if(input.surface!==undefined || input.faces!==undefined){
       if(input.boardId!==undefined || typeof input.surface!=='string' || !/^ink-[a-z0-9]{1,8}$/.test(input.surface) ||
          !Array.isArray(input.faces) || input.faces.length>256 || input.faces.length!==input.points?.length ||
@@ -194,3 +194,4 @@ function toolFeature(kind) {
  if (kind === 'stroke' || kind === 'board') return 'sketch';
 }
 module.exports={toolFeature,sketch,MAX_ITEMS,objectCount,CANVASES,KIND_LIMITS,MODULES,STATION_VERSION,STATION_POSE,BUILTIN_VIDEO,ROOM_PRESENTATION_MONITOR_ID,vector,pose,webSource,metrics,item,savedItem,editMeasure,sameBoardStroke,stationItems,surfaces,browserStartMode,projectItem,projectNavigation,monitorSource,typedAddress,videoPlayback,playbackTime,isPresentationTarget};
+module.exports.InkHistory=require('./ink-history.cjs');

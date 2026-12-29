@@ -392,17 +392,17 @@ export default class WorkshopXRTools {
       if(w.surfacePainting){
         row(292,[['surface','Superficie',()=>w.setSurfaceMode(true),true],['air','En el aire',()=>w.setSurfaceMode(false)],
           ['detail','Textura '+Math.round(w.detail*100)+' %',()=>{w.detail=w.detail>=1?0:Math.min(1,w.detail+.1);}]]);
-        row(384,Object.entries(sketch.finishes).map(([key,f])=>[key,f.label,()=>{w.finish=key;},w.finish===key]));
+        row(384,Object.entries(sketch.finishes).map(([key,f])=>[key,f.label,()=>{w.finish=key;w.roughness=w.metalness=undefined;},w.finish===key]));
       }else{
         row(292,Object.entries(sketch.shapes).filter(([key])=>key!=='note').map(([key,label])=>[key,label,()=>{
           if(!drawing(w.mode))changeMode('draw');w.setShape(key);
         },!note&&w.shape===key]));
         row(384,Object.entries(sketch.lines).map(([key,label])=>[key,label,()=>{w.line=key;},w.line===key]));
       }
-      const spray=w.brush==='spray',step=spray ? .01:.001;
-      const adjust=(field,amount)=>{w[field]=Math.round(1000*THREE.Math.clamp(w[field]+amount,field==='width' ? .001 :.1,field==='width' ? sketch.maxWidth(w.brush) :1))/1000;};
-      row(476,[['thinner',spray?'− 10 mm':'− 1 mm',()=>adjust('width',-step)],['width',Math.round(w.width*1000)+' mm',()=>w.sketchSetting('width',board)],
-        ['thicker',spray?'+ 10 mm':'+ 1 mm',()=>adjust('width',step)],['lighter','− 10 %',()=>adjust('opacity',-.1)],['opacity',Math.round(w.opacity*100)+' %',()=>w.sketchSetting('opacity',board)],
+      const spray=w.brush==='spray',step=spray ? .01:w.width<=.002 ? .0002:.001;
+      const adjust=(field,amount)=>{w[field]=Math.round(10000*THREE.Math.clamp(w[field]+amount,field==='width' ? sketch.minWidth(w.brush) :.1,field==='width' ? sketch.maxWidth(w.brush) :1))/10000;};
+      row(476,[['thinner','− '+(step*1000)+' mm',()=>adjust('width',-step)],['width',Math.round(w.width*10000)/10+' mm',()=>w.sketchSetting('width',board)],
+        ['thicker','+ '+(step*1000)+' mm',()=>adjust('width',step)],['lighter','− 10 %',()=>adjust('opacity',-.1)],['opacity',Math.round(w.opacity*100)+' %',()=>w.sketchSetting('opacity',board)],
         ['darker','+ 10 %',()=>adjust('opacity',.1)]]);
       const swatches=note?sketch.papers:sketch.colors;
       for(let i=0;i<swatches.length;i+=8)row(568+i/8*68,swatches.slice(i,i+8).map(color=>[color,'',()=>{if(note)w.paper=color;else w.color=color;},color===(note?w.paper:w.color),color]),58);
@@ -410,6 +410,7 @@ export default class WorkshopXRTools {
       }
     }
     const bottom=[['undo','Deshacer',()=>m.active?m.undo():w.undoInk()],['put','Soltar',()=>{this.close();w.setMode('select');}]];
+    if(this.page==='sketch')bottom.splice(1,0,['redo','Rehacer',()=>w.redoInk()]);
     if(this.page==='sketch'&&w.mode==='pen3d'&&!w.surfacePainting)bottom.unshift(['surface','Superficie',()=>w.setSurfaceMode(true)]);
     if(this.page==='metro'&&w.mode==='distance')bottom.unshift(['new-measure','Nueva',()=>m.path.restart()]);
     if(this.page==='sketch'&&board)bottom.unshift(['note','Nota',()=>this.note(board)]);

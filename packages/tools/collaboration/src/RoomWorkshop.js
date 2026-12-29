@@ -26,7 +26,7 @@ export default class RoomWorkshop{
   this.guideLabel=options.guideLabel||'Video guía';this.onGuide=options.onGuide;this.onRequestRoom=options.onRequestRoom;
   this.brush='marker';this.shape='free';this.line='solid';this.opacity=1;
   this.eraser={width:.014,angle:0,opacity:.55,hardness:.45,whole:false};
-  this.finish='tint';this.detail=.7;this.blend='normal';
+  this.finish='tint';this.detail=.7;this.blend='normal';this.tipMode='natural';
   this.paper=sketch.papers[0];this.noteText='Nota';
   this.sessionItems = []; this.projectSurfaces = new Map();
   this.items=[];this.revision=-1;this.generation=0;this.mode='select';this.color='#1268b5';this.width=.008;this.grid=.1;this.depth=1;this.points=[];this.moving=new Map();this.visuals=new Map();this.queue=Promise.resolve();this.view=this.dom?new WorkshopView(this):null;this.stateName='room-workshop-'+(++serial);this.raycaster=new THREE.Raycaster();this.state={workshopTool:true,raycaster:false,controller:'both',captureSelect:true,consumeSelect:true,isInputActive:c=>this.gesture?.controller===c||this.meter.path.drag?.controller===c,onSelectStart:(_,c)=>this.press(c),onSelectEnd:(_,c)=>this.release(c),onSelectCancel:(_,c)=>this.cancel(c)};
@@ -82,8 +82,10 @@ export default class RoomWorkshop{
  get inkStyle(){
   if(this.erasing)return {brush:'eraser',width:this.tipWidth,opacity:this.eraser.opacity,hardness:this.eraser.hardness,
    line:'solid',shape:'free',ownerId:this.studio.client.user?.id||'local'};
-  if(this.surfacePainting)return {brush:this.brush,width:this.tipWidth,opacity:this.opacity,shape:'free',line:'solid',finish:this.finish,detail:this.detail};
+  if(this.surfacePainting)return {brush:this.brush,width:this.tipWidth,opacity:this.opacity,shape:'free',line:'solid',finish:this.finish,detail:this.detail,
+    roughness:this.roughness,metalness:this.metalness,tipMode:this.tipMode};
   return {brush:this.brush,width:this.tipWidth,line:this.line,shape:this.shape,opacity:this.opacity,
+   tipMode:this.tipMode,
    blend:this.mode==='draw'&&this.blend!=='normal'?this.blend:undefined};
  }
  setSurfaceMode(enabled){
@@ -138,6 +140,7 @@ export default class RoomWorkshop{
   const key = this.key();
   if (key === this.contextKey) return;
   this.reset(); this.art.reset(); this.contextKey = key; this.blocked = false; this.roomId = this.studio.room?.id;
+  this.history=new schema.InkHistory();this.mirror=false;
   this.items = []; this.sessionItems = []; this.projectSurfaces.clear(); this.projectDocument = null;
   this.revision = -1; this.serverClock = null; this.boardStyleId = null; this.boardUpdatePending = false;
   this.sessionStationPrepared = false; this.preparingStation = null; this.managedStation = false;
@@ -405,6 +408,7 @@ export default class RoomWorkshop{
    this.changed();return;
   }
   if (action === 'undo-stroke') return this.meter.active?this.meter.undo():this.mode==='pen3d' ? this.undoInk() : this.undoBoard(id);
+  if (action === 'redo-stroke') return this.mode==='pen3d'?this.redoInk():this.undoBoard(id,true);
   if (action === 'clear') return this.clearBoard(id);
   if (['draw','pen3d','erase','select'].includes(action)) {
    this.setMode(action);
@@ -422,11 +426,13 @@ export default class RoomWorkshop{
   this.syncContext();if(!this.editable)return Promise.reject(Error('El observador solo puede consultar el taller.'));this.syncProjectSurfaces();const generation=this.generation,roomId=this.roomId;
   const task=this.queue.catch(()=>{}).then(async()=>{
    if(generation!==this.generation)throw Error('La sala cambió.');let result;
-   const feature=schema.toolFeature(action==='create'?data.item?.kind:
+   const history=action==='ink-history';
+   if(history&&data.boardId&&!this.canDrawBoard(data.boardId))throw Error('La pizarra no admite cambios.');
+   const feature=schema.toolFeature(history?'stroke':action==='create'?data.item?.kind:
     this.projectSurfaces.get(data.id)?.item.kind || this.sessionItems.find(item=>item.id===data.id)?.kind);
    if(action!=='release' && (feature==='sketch'&&!this.sketchEnabled || feature==='meter'&&!this.meterEnabled))
     throw Error('Esta herramienta está desactivada en el escenario.');
-   const boardChanged = action === 'edit-measure' || data.item?.kind==='measure' || action === 'clear-board' || action === 'edit-note' || action === 'create' && data.item?.kind==='stroke' ||
+   const boardChanged = history || action === 'edit-measure' || data.item?.kind==='measure' || action === 'clear-board' || action === 'edit-note' || action === 'create' && data.item?.kind==='stroke' ||
     action === 'delete' && this.items.some(item => item.id === data.id && (item.kind === 'board' || item.kind === 'measure' || item.boardId));
    const sentAt=performance.now();
    if (['restore-local-panel-poses','restore-local-drawings'].includes(action) && (roomId || this.studio.room || this.disposed || this.key() !== this.contextKey)) return;
@@ -448,7 +454,12 @@ export default class RoomWorkshop{
     if ((action==='clear-board' && target?.kind==='board' && target.allowDrawing===false) ||
         (action==='delete' && target?.boardId && !this.canDrawBoard(target.boardId))) throw Error('La pizarra es de consulta.');
     const ownerId=this.studio.client.user&&this.studio.client.user.id||'local';
-    if(action==='prepare-station'){
+    let step;
+    if(history){
+     step=this.history.plan(items,data.boardId?'board:'+data.boardId:data.surface?'surface':'air',data.redo,ownerId);
+     if(!step)return;
+     items=step.items;
+    }else if(action==='prepare-station'){
      const missing=schema.stationItems(data.pose).filter(value=>(value.kind!=='board'||this.sketchEnabled)&&!items.some(v=>v.stationSlot===value.stationSlot));for(const value of missing){if(schema.objectCount(items,true)>=schema.MAX_ITEMS||items.filter(v=>!v.canvasFormat&&v.kind===value.kind).length>=schema.KIND_LIMITS[value.kind])throw Error('Libera una pizarra o pantalla antes de preparar el espacio.');items.push({...value,id:crypto.randomUUID(),revision:1,ownerId});}result={stationPrepared:true};
     }else if(action==='create'){
      const normalized=schema.item(data.item);
@@ -526,8 +537,16 @@ export default class RoomWorkshop{
      await this.art.persist('smarttwin-workshop:'+key,items.filter(saveLocally));
      if(result.stationPrepared)try{this.storage.setItem('smarttwin-workshop-station:'+key,'1');}catch(_){ /* optional */ }
     }
+    if(generation===this.generation){
+     if(step)step.commit();
+     else this.history.record(action,data,this.sessionItems,items);
+    }
    }
    this.receive(result,generation,sentAt);
+   if(history&&generation===this.generation&&this.note){
+    this.note=this.items.find(s=>s.id===this.note.id)||null;
+    if(this.note){this.noteText=this.note.label;this.paper=this.note.color;this.sketchPanel?.sync();}
+   }
    if (roomId && boardChanged && generation === this.generation) {
     this.studio.roomMedia?.publish?.({revision:result.revision},'st.workshop.board.v1')?.catch(()=>{});
    }
@@ -616,13 +635,8 @@ export default class RoomWorkshop{
   return this.send('clear-board',{id});
  }
 
- async undoBoard(id) {
-  const generation = this.generation;
-  await this.queue.catch(()=>{});
-  if (generation !== this.generation || !this.canDrawBoard(id)) return;
-  const owner = this.studio.client.user?.id || 'local';
-  const last = this.items.slice().reverse().find(item => item.boardId === id && item.ownerId === owner);
-  if (last) return this.send('delete',{id:last.id});
+ async undoBoard(id,redo=false) {
+  if(!this.gesture&&this.canDrawBoard(id))return this.send('ink-history',{boardId:id,redo});
  }
 
  eraseBoardAt(gesture) {
@@ -630,7 +644,7 @@ export default class RoomWorkshop{
   const sample = this.point(gesture.controller,gesture.boardId);
   if (!sample) return;
   const room = this.studio.room, owner = this.studio.client.user?.id;
-  const [x,y] = sample.point;
+  const [hitX,y] = sample.point;
   let nearest = null;
   for (const stroke of this.items) {
    if (stroke.boardId !== gesture.boardId || room && room.hostId !== owner && stroke.ownerId !== owner) continue;
@@ -639,6 +653,7 @@ export default class RoomWorkshop{
     continue;
    }
    if(stroke.brush==='eraser'||nearest?.shape==='note')continue;
+   for(const x of stroke.mirror?[hitX,-hitX]:[hitX]){
    const first = stroke.points[0];
    const radius=i=>sketch.widthAt(stroke,i)*.5*(stroke.spread?.[i]??sketch.footprint(stroke.brush,stroke.pressure?.[i]));
    let distance = Math.hypot(x-first[0],y-first[1])-radius(0);
@@ -648,6 +663,7 @@ export default class RoomWorkshop{
     distance=Math.min(distance,Math.hypot(x-a[0]-dx*t,y-a[1]-dy*t)-radius(i-1)*(1-t)-radius(i)*t);
    }
    if(distance<.002)nearest=stroke;
+   }
   }
   if (!nearest) return;
   gesture.erasing = this.send('delete',{id:nearest.id}).catch(error => {
@@ -696,9 +712,10 @@ export default class RoomWorkshop{
  // packet boundary. Shapes in progress have a single editable outline.
  get tipWidth(){
   const {width,angle}=this.erasing?this.eraser:{width:this.width,angle:this.brushTilt};
-  return sketch.leanedWidth(width,this.ctx.vrMode?0:angle);
+  return sketch.leanedWidth(width,this.ctx.vrMode?0:angle,this.erasing?'eraser':this.brush);
  }
  adjustTip(key){
+  if(key===5)key=0;
   if(this.erasing){
    const e=this.eraser;
    Object.assign(e,sketch.adjustedTip('eraser',e.width,e.angle,key));
@@ -720,6 +737,7 @@ export default class RoomWorkshop{
  }
  setBrush(brush){
   if(!Object.hasOwn(sketch.brushes,brush))return;
+  if(this.blend==='sfumato')this.blend='normal';
   this.surfaceEraser=false;this.pickingColor=false;
   this.brush=brush;this.brushTilt=0;
   this.width=sketch.tips[brush]/1000;
@@ -791,15 +809,11 @@ export default class RoomWorkshop{
   this.note=this.items.find(i=>i.id===result.id);
   this.sketchPanel?.sync();
  }
- async undoInk() {
-  if(this.mode!=='pen3d')return this.undoBoard(this.selectedId);
-  const generation=this.generation;
-  await this.queue.catch(()=>{});
-  if(generation!==this.generation)return;
-  const owner=this.studio.client.user?.id||'local';
-  const last=this.items.slice().reverse().find(i=>i.kind==='stroke'&&!i.boardId&&i.ownerId===owner &&
-    (this.surfacePainting?!!i.surface:!i.surface));
-  if(last)await this.send('delete',{id:last.id});
+ redoInk(){return this.undoInk(true);}
+ async undoInk(redo=false) {
+  if(this.gesture)return;
+  if(this.mode!=='pen3d')return this.undoBoard(this.selectedId,redo);
+  return this.send('ink-history',{surface:this.surfacePainting,redo});
  }
  surfaceHit(controller,refresh=false){
   if(controller?.userData?.xrDirectTouch&&controller.getTouchHit)return controller.getTouchHit();
@@ -878,7 +892,7 @@ export default class RoomWorkshop{
   this.gesture={controller,points:[anchor],anchor,boardId,strokeGroup:crypto.randomUUID(),
    right:boardId?undefined:new THREE.Vector3(1,0,0).applyQuaternion(q).toArray(),
    up:boardId?undefined:new THREE.Vector3(0,1,0).applyQuaternion(q).toArray(),
-   ...this.inkStyle,dirty:true,
+   ...this.inkStyle,dirty:true,mirror:!!boardId&&this.mirror,
    pressure:!this.erasing&&controller.pressure!==undefined&&this.shape==='free'?[controller.pressure||.5]:undefined,
    color:this.color,lastCommit:performance.now(),generation:this.generation};
   BrushDynamics.begin(this.gesture,sample,this.ctx.vrMode?this.xrTools:null);
@@ -945,7 +959,7 @@ export default class RoomWorkshop{
   const sample=this.point(g.controller,g.boardId);
   if(!sample)return false;
   const point=g.boardId?sample.point:sample, points=g.points, last=points[points.length-1];
-  const min=g.finishing ? .00015 :this.ctx.vrMode ? .0012 :.00045;
+  const min=g.finishing ? .00015 :Math.min(this.ctx.vrMode ? .0012 :.00045,Math.max(.00015,(g.nextWidth??g.width)*.35));
   const travel=last?sketch.distance(last,point):0;
   if(last && travel<(g.spread?Math.max(min,(g.nextWidth??g.width)*(g.spread.at(-1)||1)*.055):min) && g.shape!=='note'){
    g.dynamics?.stationary(g,sample);
@@ -999,7 +1013,12 @@ export default class RoomWorkshop{
   if(!points.length||points.length===1&&(!boardId&&!g.surface||seeded))return;
   const item={kind:'stroke',color,width,points,boardId,strokeGroup,brush,shape,line,opacity,pressure,phase,position:[0,0,0],quaternion:[0,0,0,1]};
   if(brush==='eraser')item.hardness=g.hardness;
-  if(g.finish){item.finish=g.finish;item.detail=g.detail;}
+  if(g.finish){
+   item.finish=g.finish;item.detail=g.detail;
+   if(g.roughness!=null)item.roughness=g.roughness;
+   if(g.metalness!=null)item.metalness=g.metalness;
+  }
+  if(g.mirror)item.mirror=true;
   if(g.blend)item.blend=g.blend;
   if(spread)item.spread=spread;
   if(widths)item.widths=widths;
