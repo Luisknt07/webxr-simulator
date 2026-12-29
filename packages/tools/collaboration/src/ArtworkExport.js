@@ -6,7 +6,7 @@ export function exportPainting(workshop,{board,strokes}){
   const [x,y]=board.size,scale=4096/Math.max(x,y);
   const canvas=workshop.dom.createElement('canvas');
   canvas.width=Math.round(x*scale);canvas.height=Math.round(y*scale);
-  try{workshop.view.paintBoard(board,canvas.getContext('2d'),strokes,canvas.width,canvas.height);}
+  try{workshop.view.paintBoard(board,canvas.getContext('2d',{willReadFrequently:true}),strokes,canvas.width,canvas.height);}
   finally{workshop.view.releasePaper();}
   return new Promise((resolve,reject)=>canvas.toBlob(blob=>{
     if(blob)resolve(blob);else reject(Error('No se pudo crear el PNG.'));

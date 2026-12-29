@@ -1,4 +1,5 @@
 'use strict';
+const pigments=require('./pigments.cjs');
 
 // Lengths are metres, in board coordinates or in the scene. Shape outlines are
 // saved as ordinary vertices, so an older viewer can still display the drawing.
@@ -85,6 +86,7 @@ function validate(input,out) {
     if (!Number.isFinite(input.opacity) || input.opacity<.1 || input.opacity>1) throw Error('Opacidad no válida.');
     out.opacity=input.opacity;
   }
+  if(input.paint!==undefined)out.paint=pigments.validate(input.paint,out);
   if (input.phase!==undefined) {
     if (!Number.isFinite(input.phase)||input.phase<0||input.phase>1e8) throw Error('Fase de trazo no válida.');
     out.phase=input.phase;
@@ -153,3 +155,4 @@ function outline(shape,a,b,right=[1,0,0],up=[0,1,0]) {
 
 module.exports={blends,finishes,adjustedTip,widthAt,leanedWidth,maxWidth,flexible,tipLoad,footprint,brushes,lines,shapes,colors,papers,tips,noteSize,validate,notePoint,insideNote,editNote,outline,distance,mix};
 module.exports.minWidth=minWidth;
+module.exports.pigments=pigments;

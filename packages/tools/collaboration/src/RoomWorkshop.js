@@ -25,6 +25,7 @@ export default class RoomWorkshop{
   try{this.storage=options.storage===undefined?globalThis.localStorage:options.storage;}catch(_){this.storage=null;}
   this.guideLabel=options.guideLabel||'Video guía';this.onGuide=options.onGuide;this.onRequestRoom=options.onRequestRoom;
   this.brush='marker';this.shape='free';this.line='solid';this.opacity=1;
+  this.pigment=null;this.paletteMix={a:'#f2c12e',b:'#1268b5',ratio:.5};
   this.eraser={width:.014,angle:0,opacity:.55,hardness:.45,whole:false};
   this.finish='tint';this.detail=.7;this.blend='normal';this.tipMode='natural';
   this.paper=sketch.papers[0];this.noteText='Nota';
@@ -78,6 +79,10 @@ export default class RoomWorkshop{
   if(!surface)return this.setMode('erase');
   this.setMode('pen3d');
   this.surfaceMode=true;this.surfaceEraser=true;this.changed();
+ }
+ get activePaint(){
+  return this.mode==='draw'&&this.shape==='free'&&this.line==='solid'&&this.blend!=='sfumato'&&
+    this.pigment&&sketch.pigments.media[this.pigment.kind].brush===this.brush?this.pigment:null;
  }
  get inkStyle(){
   if(this.erasing)return {brush:'eraser',width:this.tipWidth,opacity:this.eraser.opacity,hardness:this.eraser.hardness,
@@ -724,6 +729,7 @@ export default class RoomWorkshop{
   }
   const tip=sketch.adjustedTip(this.brush,this.width,this.brushTilt,key);
   this.width=tip.width;this.brushTilt=tip.angle;
+  if(key===0&&this.activePaint)this.width=sketch.pigments.media[this.pigment.kind].mm/1000;
   const g=this.gesture;
   if(!g||g.erase||g.id||g.shape==='note'||g.brush!==this.brush)return;
   if(g.shape!=='free'){
@@ -735,11 +741,40 @@ export default class RoomWorkshop{
    else if(key<=2&&g.spread)g.dynamics.fan=1;
   }
  }
+ get mixedColor(){
+  const {a,b,ratio}=this.paletteMix;
+  return sketch.pigments.mix(a,b,ratio);
+ }
+ gradePencil(name){
+  const grade=sketch.pigments.grades[name];
+  if(!grade||this.activePaint?.kind!=='graphite')return;
+  this.width=grade.mm/1000;this.color='#302f32';
+  this.pigment.load=grade.load;this.pigment.drag=grade.drag;
+  this.changed();
+ }
+ setMedium(kind){
+  if(!kind){
+   if(this.brush==='spray')return this.setBrush('marker');
+   this.pigment=null;this.changed();return;
+  }
+  const def=sketch.pigments.media[kind];
+  if(!Object.hasOwn(sketch.pigments.media,kind)&&kind!=='spray')return;
+  this.shape='free';this.line='solid';this.blend='normal';this.note=null;
+  this.surfaceEraser=false;this.pickingColor=false;
+  this.tipMode=kind==='knife'||kind==='sponge'?'uniform':'natural';
+  this.brush=def?.brush||'spray';this.brushTilt=0;
+  this.width=(def?.mm||sketch.tips.spray)/1000;this.opacity=1;
+  this.pigment=def?sketch.pigments.recipe(kind):null;
+  if(this.mode!=='draw')this.setMode('draw');
+  this.changed();
+ }
  setBrush(brush){
   if(!Object.hasOwn(sketch.brushes,brush))return;
   if(this.blend==='sfumato')this.blend='normal';
   this.surfaceEraser=false;this.pickingColor=false;
   this.brush=brush;this.brushTilt=0;
+  const medium={brush:'bristle',oil:'oil',pencil:'graphite'}[brush];
+  this.pigment=medium?sketch.pigments.recipe(medium):null;
   this.width=sketch.tips[brush]/1000;
   if(this.shape==='note')this.shape='free';
   this.note=null;
@@ -893,6 +928,7 @@ export default class RoomWorkshop{
    right:boardId?undefined:new THREE.Vector3(1,0,0).applyQuaternion(q).toArray(),
    up:boardId?undefined:new THREE.Vector3(0,1,0).applyQuaternion(q).toArray(),
    ...this.inkStyle,dirty:true,mirror:!!boardId&&this.mirror,
+   paint:boardId&&this.activePaint?{...this.activePaint,time:Date.now()}:undefined,
    pressure:!this.erasing&&controller.pressure!==undefined&&this.shape==='free'?[controller.pressure||.5]:undefined,
    color:this.color,lastCommit:performance.now(),generation:this.generation};
   BrushDynamics.begin(this.gesture,sample,this.ctx.vrMode?this.xrTools:null);
@@ -984,7 +1020,10 @@ export default class RoomWorkshop{
  splitInk(g){
   // Wait for the next real sample before splitting. Stopping on a boundary
   // must still leave room for a tapered end or a stationary spray.
-  if(g.points.length>=128||g.points.length>2&&performance.now()-g.lastCommit>400)this.flushStroke(g,true);
+  // A local pigment stroke already has a live preview. Save at the packet
+  // limit or lift, avoiding repeated full replays while painting slowly.
+  const timed=!g.paint||this.roomId||!this.view.nodes.get(g.boardId)?.item.canvasFormat;
+  if(g.points.length>=128||timed&&g.points.length>2&&performance.now()-g.lastCommit>400)this.flushStroke(g,true);
  }
  trackInk(g){
   if(g.erase){
@@ -1019,6 +1058,10 @@ export default class RoomWorkshop{
    if(g.metalness!=null)item.metalness=g.metalness;
   }
   if(g.mirror)item.mirror=true;
+  if(g.paint){
+   item.paint=g.paint;
+   g.paintOffset=keepEndpoint?(g.paintOffset||0)+points.reduce((sum,v,i)=>i?sum+sketch.distance(v,points[i-1]):0,0):0;
+  }
   if(g.blend)item.blend=g.blend;
   if(spread)item.spread=spread;
   if(widths)item.widths=widths;

@@ -3,6 +3,8 @@ import SketchCursor from './SketchCursor.js';
 import {paintStroke} from './SketchRender.js';
 import sketch from '../shared/sketch.cjs';
 import mountGuides from './SketchGuides.js';
+import PaintLayer from './PaintLayer.js';
+import pigmentPanel from './PigmentPanel.js';
 
 const icons={
  redo:'M15 5l6 6-6 6m6-6H10q-6 0-6 7',
@@ -189,6 +191,7 @@ export default class SketchPanel {
     };
     this.brush=choices(this.tools,sketch.brushes,'brush',id=>workshop.setBrush(id),true);
     this.shape=choices(this.tools,sketch.shapes,'shape',id=>workshop.setShape(id));
+    this.pigments=pigmentPanel(this,{add,button,range,pressed});
     this.noteBox=add(this.panel,'div','sk-note');
     this.text=add(this.noteBox,'textarea');this.text.rows=2;this.text.maxLength=100;
     this.text.placeholder='Escribe y toca la pizarra';this.text.setAttribute('aria-label','Texto de la nota');
@@ -268,7 +271,8 @@ export default class SketchPanel {
     this.redo=button(footer,'Rehacer',()=>this.run(()=>workshop.redoInk()),'redo',true);
     this.undo.title='Deshacer · Ctrl + Z';this.redo.title='Rehacer · Ctrl + Y o Ctrl + Mayús + Z';
     this.assist=button(footer,'Guías',()=>{
-      this.expanded=false;this.enlarge();this.sync();
+      this.expanded=!!this.dom.defaultView?.matchMedia?.('(min-width: 1030px)')?.matches;
+      this.enlarge();this.sync();
     },'expand',true);
     this.assist.className='sk-assist';this.assist.title='Guías, espejo y foto de referencia';
     this.tip=add(this.panel,'div','sk-hint');
@@ -482,6 +486,8 @@ export default class SketchPanel {
     this.rubWidth(Math.round(e.width*10000)/10,' mm');this.strength(Math.round(e.opacity*100),' %');this.hardness(Math.round(e.hardness*100),' %');
     this.resume.querySelector('span').textContent='Volver a '+sketch.brushes[w.brush].toLowerCase();
     this.tones.hidden=wall||erasing||note||w.mode!=='draw';
+    this.pigments(this.tones.hidden);
+    if(!wall&&w.activePaint)this.status.textContent=sketch.pigments.media[w.activePaint.kind].name;
     this.techniques.hidden=this.tones.hidden;
     this.tipMode.parentElement.hidden=wall||(!w.surfacePainting&&w.shape!=='free');
     this.tipMode.value=w.tipMode;
@@ -537,6 +543,13 @@ export default class SketchPanel {
   drawSample(brush,line,color,width,opacity) {
     const d=this.sample.getContext('2d');
     d.clearRect(0,0,500,64);
+    if(!this.wall&&this.w.activePaint){
+      const points=Array.from({length:48},(_,i)=>[(i/47-.5)*.32,Math.sin(i/5)*.004,0]);
+      const pressure=this.w.tipMode==='uniform'?undefined:points.map((_,i)=>Math.sin(Math.PI*i/47)**(this.w.tipMode==='fine'?2:1.1));
+      this.swatch ||= new PaintLayer(this.dom);
+      if(this.swatch.draw(d,{brush,width:width/1000,color,opacity,points,pressure,
+        controller:true,paint:{...this.w.activePaint,time:0}},[.38,.04864]))return;
+    }
     const points=Array.from({length:44},(_,i)=>[i*.05-1.075,Math.sin(i/6)*.036,0]);
     const h=500*1.4/2.4;
     d.save();d.translate(0,32-h/2);
@@ -621,7 +634,12 @@ export default class SketchPanel {
     };
     canvas.onpointerup=e=>{if(e.pointerId===active?.id){active.stroke?.move(hit(e),e);end(false);}};
     canvas.onlostpointercapture=canvas.onpointercancel=e=>{if(e.pointerId===active?.id)end(true);};
-    const observer=new ResizeObserver(()=>fit(zoom));observer.observe(view);
+    let docked=this.dom.defaultView?.matchMedia?.('(min-width: 1030px)')?.matches;
+    const observer=new ResizeObserver(()=>{
+      const wide=this.dom.defaultView?.matchMedia?.('(min-width: 1030px)')?.matches;
+      if(docked&&!wide&&this.expanded){this.expanded=false;this.sync();}
+      docked=wide;fit(zoom);
+    });observer.observe(view);
     this.sheet.end=cancelled=>{
       end(cancelled);observer.disconnect();
       canvas.onpointerdown=canvas.onpointermove=canvas.onpointerup=canvas.onlostpointercapture=canvas.onpointercancel=null;

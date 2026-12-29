@@ -193,6 +193,17 @@ Pulsa **B** para alternar entre la herramienta y el borrador. Si estás en **Lá
 - **Cuentagotas** toma el color del siguiente punto que toques en el lienzo o la pizarra. En **Mezcla** usa **Sombras** para oscurecer, **Luces** para iluminar y **Veladura** para modular el contraste. En la vista ampliada puedes elegir tercios, guía de retrato o cuadrícula y ampliar hasta el 800 %. Las guías quedan fuera del PNG.
 - **Acabado** aplica tinte, mate, satinado, metal o pátina a la próxima pincelada sobre una superficie. Sube **Textura original** para conservar matices de la foto y bájala para cubrir manchas. El visor simula reflejos de estudio. El GLB integra color, rugosidad y metalizado y conserva los mapas de normales y oclusión si el original los incluye. La iluminación del programa de destino cambia el brillo.
 
+### Pintura con pigmentos en lienzo y pizarra
+
+1. Abre **Sketch → Obras**, crea un lienzo y elige **Medio**. También puedes trabajar sobre la pizarra. Al elegir un medio se activa la línea continua a mano alzada. **Trazo clásico** permite volver a la herramienta básica. Para las figuras geométricas, guiones y difumino se conserva el método de dibujo anterior.
+2. Abre **Paleta**. **Carga** determina cuánto color hay al comenzar cada pasada. El pigmento se agota a lo largo del trazo. **Recargar** fija la carga al máximo para los siguientes trazos. **Humedad** afecta a la extensión y la recogida de color. **Cuerpo** cambia la cobertura y el relieve visual. **Fricción** acentúa la textura y el desgaste del trazo. Los mandos visibles dependen del medio.
+3. Prueba un fondo amarillo al óleo y crúzalo con acuarela azul. Con **Mezclar en húmedo** activo, la punta arrastra parte del amarillo. Desactívalo y haz otro cruce para comparar. El secado se calcula al pintar encima. El tiempo mostrado es orientativo y la mezcla depende de la carga, la opacidad y la zona de contacto. La hora y los ajustes de cada pasada se conservan al reabrir la obra.
+4. Para preparar un color, toca los dos recuadros o usa **Actual → A** y **Actual → B** con dos colores distintos. Mueve **Mezcla B** y pulsa **Usar mezcla**. **Limpiar paleta** deja las dos muestras blancas y mantiene la obra intacta.
+5. Para bocetar, prueba grafito 4H y luego 4B para las sombras. Elegir una dureza selecciona un gris de grafito y ajusta grosor, carga y fricción. Puedes cambiar el color después. Para fondos, prueba carboncillo o pastel. La pluma responde a la dirección, la esponja deja poros y la espátula marca el borde de la pasada.
+6. **Guías** amplía el papel. En pantallas estrechas, abre Sketch para hacer ajustes y minimízalo para volver a pintar. En RV, abre **Sketch → Pintura** con una pizarra o un lienzo disponible. Usa **−** y **+** para ajustar y toca el valor central para restablecerlo. Elige **Pintar** para cerrar la paleta.
+
+La mezcla de colores es una aproximación con primarios rojo, amarillo y azul. El secado, la absorción y el relieve se simulan en el color del lienzo. El archivo PNG se vuelve a dibujar con 4096 píxeles en el lado mayor. Las esculturas conservan sus herramientas propias en **Lápiz 3D → Superficie**.
+
 ### Práctica de retrato y paisaje
 
 1. Crea un lienzo vertical en **Sketch → Obras**. En la pestaña **Lienzo**, pulsa **Guías** para ampliar el papel. En el selector superior comienza con **1 · Proporción**. Marca el eje, la mandíbula y la altura de los ojos.

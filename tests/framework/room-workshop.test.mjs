@@ -1100,6 +1100,81 @@ test('rubbing is local, survives a copy, and undoes all eraser packets without d
  }finally{w.dispose();}
 });
 
+test('paint recipes are captured once per gesture and replay with the ink history',async()=>{
+ const {w,controller,scene}=fixture();
+ try{
+  const {id}=await w.create('board');
+  w.stationAction('draw',id);w.setMedium('wash');w.mirror=true;
+  const aim=x=>{controller.position.x=x;scene.updateMatrixWorld(true);};
+  aim(-.4);w.press(controller);
+  const recipe={...w.gesture.paint};assert.equal(recipe.wet,.94);
+  w.pigment.wet=.1;
+  for(let i=1;i<=130;i++){aim(-.4+i*.003);w.tick();}
+  await w.release(controller);await w.queue;
+  const saved=w.captureDrawings();
+  assert.equal(saved.length,2);
+  for(const stroke of saved){
+    assert.deepEqual(stroke.paint,recipe);
+    assert.deepEqual(schema.item(JSON.parse(JSON.stringify(stroke))).paint,recipe);
+    for(const change of [{kind:'__proto__'},{kind:'oil'},{wet:2},{drag:NaN},{time:-1},{overDry:1}]){
+      assert.throws(()=>schema.item({...stroke,paint:{...recipe,...change}}));
+    }
+    assert.throws(()=>schema.item({...stroke,blend:'sfumato'}));
+  }
+  await w.undoInk();assert.deepEqual(w.captureDrawings(),[]);
+  await w.redoInk();assert.deepEqual(w.captureDrawings(),saved);
+  w.setShape('line');assert.equal(w.activePaint,null);
+  w.setMedium('graphite');w.gradePencil('4H');const hard=w.width;
+  w.gradePencil('9B');assert(w.width>hard);assert.equal(w.pigment.load,1);
+  w.setMedium('knife');w.adjustTip(1);w.adjustTip(5);assert.equal(w.width,.036);
+  w.setMode('pen3d');assert.equal(w.activePaint,null);
+ }finally{w.dispose();}
+});
+
+test('wet crossings pick up pigment, dry passes and previews preserve the base, and mixing keeps neutral tints',()=>{
+ const {media,recipe,mix}=schema.sketch.pigments;
+ assert.equal(mix('#ffff00','#0000ff',.5),'#008000');
+ assert.equal(mix('#000000','#ffffff',.5),'#808080');
+ assert.equal(mix('#235689','#ffffff',0),'#235689');
+ const PaintLayer=require('../../packages/tools/collaboration/src/PaintLayer.js').default;
+ const d={canvas:{width:96,height:96},save(){},restore(){},drawImage(){},setTransform(){}};
+ let data;
+ const ctx={createImageData(w,h){data=new Uint8ClampedArray(w*h*4);return {data};},putImageData(){}};
+ const layer=new PaintLayer({createElement:()=>({getContext:()=>ctx})});
+ const run=(kind,time,color,extra={},preview=false)=>{
+   const stroke={brush:media[kind].brush,width:.03,color,points:[[-.07,0,0],[.07,0,0]],
+     paint:{...recipe(kind),time,...extra},controller:preview};
+   assert(layer.draw(d,stroke,[.192,.192]));
+   assert(data.some(x=>x>0));
+   return Array.from(data.slice(4*(48*96+48),4*(48*96+48)+4));
+ };
+ for(const kind of Object.keys(media))run(kind,0,'#1166ff',{},true);
+ const blue=run('wash',100,'#0000ff',{},true);
+ assert.equal(blue[1],0);
+ run('oil',100,'#ffff00');
+ const wet=run('wash',101,'#0000ff',{},true);
+ assert(wet[1]>40);
+ assert.deepEqual(run('wash',101,'#0000ff',{overDry:true},true),blue);
+ assert.deepEqual(run('wash',700000,'#0000ff',{},true),blue);
+ layer.reset(d);assert.deepEqual(run('wash',101,'#0000ff',{},true),blue);
+ // An offset wet line is under the lower side of the brush only.
+ layer.draw(d,{brush:'oil',width:.009,color:'#ffff00',points:[[-.07,-.01,0],[.07,-.01,0]],
+   paint:{...recipe('oil'),time:100}},[.192,.192]);
+ run('wash',101,'#0000ff',{},true);
+ const green=y=>data[4*(y*96+48)+1];
+ assert.equal(green(43),0);assert(green(53)>30);
+ const ink={brush:'brush',width:.02,color:'#880033',points:[[-.07,0,0],[.07,0,0]],
+   pressure:[1,1],paint:{...recipe('bristle'),time:0,wet:0,load:.45,drag:.8}};
+ layer.reset(d);layer.draw(d,ink,[.192,.192]);
+ const dry=data.slice();
+ const total=(rgba,x)=>rgba.reduce((sum,n,i)=>sum+(i%4===3&&Math.abs((i>>2)%96-x)<7?n:0),0);
+ assert(total(dry,24)>total(dry,72));
+ layer.reset(d);layer.draw(d,{...ink,paint:{...ink.paint,load:1}},[.192,.192]);
+ assert(total(data,72)>total(dry,72));
+ layer.reset(d);layer.draw(d,ink,[.192,.192]);
+ assert.deepEqual(data,dry);
+});
+
 test('undo and redo replay one gesture including mirror, whole erase and clearing one canvas',async()=>{
  const {w,controller,scene}=fixture();
  try{
@@ -1404,6 +1479,12 @@ test('immersive art menu creates a portrait canvas and enforces the physical edg
   };
   press('art');press('portrait');press('canvas');await w.queue;await flush();
   assert.equal(w.selected().canvasFormat,'portrait');assert.equal(w.mode,'draw');
+  w.xrTools.open('sketch');w.tick();press('pigments');press('paint-wash');
+  press('wet-');assert.equal(w.activePaint.wet,.84);
+  press('mix-wet');assert.equal(w.pigment.overDry,true);
+  press('paint-graphite');press('grade-4H');assert.equal(w.width,.0006);
+  press('paint-oil');press('mix-use');assert.equal(w.color,w.mixedColor);
+  press('use');
   w.setBrush('pencil');w.xrTools.bind(hand.controller);
   const frame=w.view.nodes.get(w.selectedId).frame;
   const touch=x=>{hand.grip.position.copy(frame.localToWorld(new THREE.Vector3(x,.05,.037+.043+.002)));w.tick();};

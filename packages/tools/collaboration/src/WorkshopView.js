@@ -2,6 +2,7 @@ import {createBench,placeBench,showBench} from './WorkshopBench.js';
 import SurfaceInk from './SurfaceInk.js';
 import {buildMeasure} from './WorkshopMeasure.js';
 import {instrument,paintStroke,rubMask,spatialStroke} from './SketchRender.js';
+import PaintLayer from './PaintLayer.js';
 import * as THREE from 'three';
 import spatialPanel from '../../../render-three/src/SpatialPanel.cjs';
 import surfaces from '../shared/workshop-surfaces.cjs';
@@ -17,9 +18,12 @@ export default class WorkshopView{
   node.traverse(part => { delete part.userData.editorRuntimeHelper; });
   return node;
  }
- canvas(width=1024,height=600){
+ canvas(width=1024,height=600,paper=false){
   const c=this.dom.createElement('canvas');c.width=Math.pow(2,Math.floor(Math.log2(width)));c.height=Math.pow(2,Math.floor(Math.log2(height)));c.workshopLogicalWidth=width;c.workshopLogicalHeight=height;
-  const d=c.getContext('2d');if(d&&d.setTransform)d.setTransform(c.width/width,0,0,c.height/height,0,0);return c;
+  // Keep the editable sheet and its snapshots on the same raster path.
+  // Otherwise repeated sampling can change blend rounding halfway through.
+  const d=c.getContext('2d',paper?{willReadFrequently:true}:undefined);
+  if(d&&d.setTransform)d.setTransform(c.width/width,0,0,c.height/height,0,0);return c;
  }
  texture(canvas){const t=new THREE.CanvasTexture(canvas);t.encoding=THREE.sRGBEncoding;t.generateMipmaps=true;t.minFilter=THREE.LinearMipmapLinearFilter;const caps=this.studio.ctx&&this.studio.ctx.renderer&&this.studio.ctx.renderer.capabilities;t.anisotropy=Math.min(4,caps&&caps.getMaxAnisotropy?caps.getMaxAnisotropy():1);return t;}
  label(text,width=2.4,height=.24,pixels=1024,color,ratio=.035){const c=this.canvas(pixels,Math.max(48,Math.round(pixels*height/width))),d=c.getContext('2d'),logicalHeight=c.workshopLogicalHeight;if(d){spatialPanel.paint(d,pixels,logicalHeight,{radius:logicalHeight*.34,fill:color?color+'e8':'rgba(30,44,63,.88)'});d.fillStyle=color||'#f1f7ff';d.font='600 '+Math.max(26,Math.round(pixels*ratio))+'px Arial';d.textBaseline='middle';d.textAlign='center';if(!color)d.fillText(text,pixels/2,logicalHeight/2,pixels*.92);}const map=this.texture(c),material=spatialPanel.material(map,{side:THREE.DoubleSide});return new THREE.Mesh(spatialPanel.geometry(width,height,height*.28),material);}
@@ -137,7 +141,7 @@ export default class WorkshopView{
   if(item.canvasFormat){
    const [width,height]=item.size,aspect=width/height;
    const pixels=(this.studio.ctx.renderer?.capabilities?.maxTextureSize??2048)>=2048?2048:1024;
-   const canvas=this.canvas(pixels*Math.min(1,aspect),pixels*Math.min(1,1/aspect));
+   const canvas=this.canvas(pixels*Math.min(1,aspect),pixels*Math.min(1,1/aspect),true);
    canvas.isArtwork=true;
    const texture=this.texture(canvas);
    const face=new THREE.Mesh(new THREE.PlaneBufferGeometry(width,height),new THREE.MeshBasicMaterial({map:texture,toneMapped:false}));
@@ -446,8 +450,9 @@ export default class WorkshopView{
    m.restore();d.save();d.setTransform(1,0,0,1,0,0);
    d.drawImage(sheet,0,0,a,b,x,y,a,b);d.restore();
  }
- paintMark(item,d,s,w,h){
+ paintMark(item,d,s,w,h,source=d){
    if(s.blend==='sfumato')return this.soften(item,d,s,w,h);
+   if((this.pigments ||= new PaintLayer(this.dom)).draw(d,s,item.canvasFormat?item.size:undefined,source))return;
    if(s.brush!=='eraser')return paintStroke(d,s,w,h,item.canvasFormat?item.size:undefined);
    if(!d.canvas||!d.drawImage)return;
    // Replace only the rubbed pixels, including the original alpha, grid and
@@ -471,6 +476,7 @@ export default class WorkshopView{
    d.globalCompositeOperation='lighter';d.drawImage(scratch,0,0);d.restore();
  }
  paintBoard(item,context,strokes,width,height){
+   this.pigments?.reset(context);
    this.ground(item,context,width,height);
    // Participants may only rub their own ink. Apply those masks to each
    // earlier mark before compositing it in the room's original draw order.
@@ -491,6 +497,7 @@ export default class WorkshopView{
       const next=strokes[i+1],end=s.points.at(-1);
       if(!!next.pressure!==!!s.pressure||!!s.mirror!==!!next.mirror||s.strokeGroup!==next.strokeGroup||s.ownerId!==next.ownerId||
          next.color!==s.color||s.width!==next.width||s.opacity!==next.opacity||s.brush!==next.brush||s.blend!==next.blend||
+         next.paint?.time!==s.paint?.time||next.paint?.kind!==s.paint?.kind||
          next.line!==s.line||!end.every((v,k)=>Math.abs(v-next.points[0][k])<.0001))break;
       if(!joined){
        s={...s,points:s.points.slice(),widths:s.widths?.slice(),pressure:s.pressure?.slice()};
@@ -516,7 +523,7 @@ export default class WorkshopView{
       const layer=sheet.getContext('2d');
       layer.save();layer.scale(sheet.width/width,sheet.height/height);
       layer.clearRect(0,0,width,height);
-      this.paintMark(item,layer,{...s,blend:'normal'},width,height);
+      this.paintMark(item,layer,{...s,blend:'normal'},width,height,context);
       layer.globalCompositeOperation='destination-out';
       for(const mask of masks)rubMask(layer,mask.s,width,height,item.size);
       layer.restore();
@@ -545,8 +552,8 @@ export default class WorkshopView{
   const old=this.previewBoard;
   if(old){
    const {boardCanvas:c,boardTexture:t}=old.node.userData,d=c.getContext('2d');
-   d.clearRect(0,0,c.workshopLogicalWidth,c.workshopLogicalHeight);
-   d.drawImage(this.backing,0,0,c.workshopLogicalWidth,c.workshopLogicalHeight);
+   d.save();d.setTransform(1,0,0,1,0,0);
+   d.globalCompositeOperation='copy';d.drawImage(this.backing,0,0);d.restore();
    if(this.draggingNote && (!stroke || stroke.note?.id!==this.draggingNote)){
     this.paintBoard(old.item,d,this.workshop.items.filter(i=>i.boardId===old.item.id),c.workshopLogicalWidth,c.workshopLogicalHeight);
     this.draggingNote=null;
@@ -579,7 +586,7 @@ export default class WorkshopView{
    }
    this.backing ||= this.dom.createElement('canvas');
    this.backing.width=c.width;this.backing.height=c.height;
-   this.backing.getContext('2d').drawImage(c,0,0);
+   this.backing.getContext('2d',{willReadFrequently:true}).drawImage(c,0,0);
   }
   this.previewBoard=entry;
   if(stroke.brush==='eraser'&&this.studio.room||stroke.partSaved&&stroke.brush==='highlight'){
