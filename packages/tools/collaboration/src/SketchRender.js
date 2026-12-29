@@ -364,7 +364,7 @@ export function instrument(kind,ink) {
   tool.userData.sketchTool=kind;
   tool.userData.gripCenter=kind==='spray'?[0,-.082,.034]:kind==='erase'?[0,0,.022]:
     kind==='tape'?[0,-.013,.052]:[0,0,({pencil:.043,brush:.077,oil:.077,highlight:.052,marker:.047,
-      knife:.087,charcoal:.042,pastel:.042})[kind]];
+      knife:.087,charcoal:.042,pastel:.042,ink:.043,sponge:.021})[kind]];
   if(kind==='tape'){
     const shell=new THREE.Shape();
     shell.moveTo(-.03,-.0265);shell.lineTo(.03,-.0265);shell.lineTo(.03,.005);
@@ -383,6 +383,17 @@ export function instrument(kind,ink) {
     wheel.position.y=-.013;wheel.rotation.z=Math.PI/2;
     const hub=part('eje',new THREE.CylinderBufferGeometry(.013,.013,.062,16),.052,'#ffca44',.15);
     hub.position.y=-.013;hub.rotation.z=Math.PI/2;
+  } else if(kind==='ink'){
+    shaft('plumín',0,0,.016,.0005,.004,'#c69642',.64);
+    shaft('sección',0,.016,.057,.0045,.0056,'#203841');
+    shaft('anillo',0,.057,.060,.006,.006,'#c69642',.7);
+    shaft('cuerpo',0,.060,.133,.006,.005,ink);
+    shaft('remate',0,.133,.143,.005,.002,'#c69642',.7);
+  } else if(kind==='sponge'){
+    const foam=part('esponja',new THREE.SphereBufferGeometry(1,20,12),.022,'#e0af5c');
+    foam.scale.set(.038,.026,.022);
+    const stain=part('pigmento',new THREE.SphereBufferGeometry(1,20,10),.007,ink);
+    stain.scale.set(.03,.021,.007);
   } else if(kind==='knife') {
     const blade=new THREE.Shape();
     blade.moveTo(-.016,0);blade.lineTo(.016,0);blade.lineTo(.014,.017);

@@ -34,6 +34,16 @@ export default class XRHandMesh {
    this.root.position.copy(support.point).applyMatrix4(local).clampLength(0,.065);
    this.root.quaternion.setFromUnitVectors(Y,this.normal.copy(support.normal).transformDirection(local));
    this.root.translateY(.033);this.root.translateZ(.08);
+  }else if(input.interaction?.artGrip&&input.interaction.held){
+   // Sketch has calibrated contacts for each of the two glove meshes.
+   // Reset any measured hand transforms before driving the controller skin.
+   if(this.mode!=='controller'){
+    this.pose.reset();
+    this.bones.forEach((bone,name)=>{const rest=this.rest.get(name);bone.position.copy(rest.position);bone.quaternion.copy(rest.quaternion);bone.scale.copy(rest.scale);});
+   }
+   this.mode='controller';this.root.scale.setScalar(1);this.root.visible=true;
+   this.pose.artGrip(input.interaction.profile,input.interaction.handleRadius);
+   return;
   }else if(handle){
    // Wrist in the handle's local frame, mirrored about the grip centre.
    // A pistol grip puts the index above the other fingers, by the trigger.

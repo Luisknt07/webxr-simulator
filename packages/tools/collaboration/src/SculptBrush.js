@@ -26,13 +26,14 @@ export function startSculpt(w,controller,hit){
     sculpt:{version:1,model:edit.stamp,tool,strength,scale:scale.toArray()}};
   const g=w.gesture={controller,sculpt:true,edit,item,plane,scale,contact:hit,generation:w.generation};
   g.origin=pointer(w,g)||hit.world;
-  if(tool==='grab'){
+  if(tool==='grab'||tool==='refine'){
     item.points.push(schema.vector(hit.local));item.faces.push(hit.face);
   }else sampleSculpt(w,g,hit);
 }
 
 export function sampleSculpt(w,g,hit){
   const {edit,item}=g;
+  if(item.sculpt.tool==='refine')return;
   if(edit.mesh.geometry!==edit.copy||g.finishing)return;
   if(item.sculpt.tool==='grab'){
     const point=pointer(w,g);
@@ -64,10 +65,12 @@ export function cancelSculpt(w,g){
 export async function finishSculpt(w,g){
   const {item,edit}=g;
   w.gesture=null;
-  const valid=edit.preview?.size&&edit.mesh.geometry===edit.copy;
+  const refine=item.sculpt.tool==='refine';
+  const valid=edit.mesh.geometry===edit.copy&&(refine?edit.apply(item,0):edit.preview?.size);
   if(!valid){
     cancelSculpt(w,g);
-    if(item.sculpt.tool!=='grab')w.studio.message('Sin cambios. Prueba un diámetro mayor o una zona con más vértices.');
+    if(refine)w.studio.message('No se pudo subdividir. Reduce el diámetro o revisa la densidad y los grupos de la malla.');
+    else if(item.sculpt.tool!=='grab')w.studio.message('Sin cambios. Prueba Refinar o un diámetro mayor.');
     return;
   }
   // Persist the operation, not a second copy of the entire scan. History
@@ -80,6 +83,7 @@ export async function finishSculpt(w,g){
       await w.send('create',{item:part,continuation:i>0});
     }
   }catch(error){
+    edit.clearPrepared();
     if(g.generation===w.generation){w.view.ink.syncSculpt(w.items);w.studio.message(error.message);}
   }
 }

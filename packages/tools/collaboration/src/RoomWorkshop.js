@@ -1007,7 +1007,7 @@ export default class RoomWorkshop{
   if(controller?.userData?.xrDirectTouch&&controller.getTouchHit)return controller.getTouchHit();
   if(this.ctx.vrMode&&this.xrTools.controller===controller){
    const touch=this.xrTools.surfaceContact();
-   if(touch)return touch;
+   if(touch||this.xrTools.contactOnly)return touch;
   }
   return this.view.ink.pick(this.controllerRay(controller),refresh);
  }
@@ -1022,6 +1022,7 @@ export default class RoomWorkshop{
    return ray.origin.clone().addScaledVector(ray.direction,range).toArray();
   }
   const contact=this.ctx.vrMode && this.xrTools.tip(controller) && this.xrTools.boardContact();
+  if(this.ctx.vrMode&&this.xrTools.contactOnly&&!contact)return null;
   const hit = contact||this.hit(controller, true);
   const id = hit && this.idAt(hit.object);
   if (!id || boardId && id !== boardId || !this.canDrawBoard(id)) return null;
@@ -1033,11 +1034,17 @@ export default class RoomWorkshop{
   if(!this.editable||this.inputBlocked||this.panelGesture||this.xrTools.menu?.visible||this.monitorAddress?.mesh)return;
   if(this.meter.path.drag)return;
   if(this.ctx.vrMode&&!controller?.userData.xrDirectTouch&&!this.gesture){
+   if(this.xrTools.kind&&!this.xrTools.accepts(controller))return;
+   if(this.xrTools.waitForLift&&controller.userData?.xrHandContact?.pinching)return;
    if(this.xrTools.pinchToken?.controller===controller)return;
    if(this.xrTools.pickup(controller))return;
    if(this.xrTools.kind){
     if(controller?.userData.gripObject&&(!controller.userData.gripObject.visible||!this.xrTools.available(controller)))return;
-    this.xrTools.bind(controller);this.xrTools.place();
+    this.xrTools.bind(controller);
+    if(controller?.userData.gripObject&&!this.xrTools.place())return;
+    // In contact mode the physical separation ends the gesture, even if
+    // selectstart arrived before the next tracked frame or the trigger stays down.
+    if(this.xrTools.contactOnly)return this.xrTools.direct();
    }
   }
   if(this.mode==='select'){const hit=this.hit(controller);if(hit){this.selectedId=this.idAt(hit.object);this.changed();}return;}if(this.gesture)return;
@@ -1341,18 +1348,26 @@ export default class RoomWorkshop{
    this.view.cursor(null);return;
   }
   const rows=tools.rows.filter(d=>d.enabled!==false&&(vr?!d.desktop:d.desktop)&&(!d.inputSource?.hand||d.controller.userData.xrHandContact?.valid));
-  const data=rows.find(d=>d.controller===tools.controller)||rows.find(d=>d.inputSource?.handedness===tools.handedness)||rows[0];
+  const data=rows.find(d=>d.controller===tools.controller)||rows.find(d=>d.inputSource?.handedness===tools.handedness)||(!vr||!tools.side?rows[0]:null);
   const controller=this.gesture?.controller||this.meter.path.drag?.controller||(!vr&&this.meter.active&&this.meter.mouse?{sketchRay:this.meter.mouse}:data?.controller);
-  if(!controller||controller.visible===false||data?.currentIntersection?.state.xrMenu){
+  if(!controller||controller.visible===false&&!tools.tip(controller)||data?.currentIntersection?.state.xrMenu||vr&&tools.waitForLift){
    this.view.cursor(null);return;
   }
   const source=this.controllerRay(controller);
-  let point;
+  let point,normal;
   if(this.meter.active)point=this.meter.preview(controller);
-  else if(this.surfacePainting)point=this.surfaceHit(controller)?.world;
+  else if(this.surfacePainting){
+   const hit=this.surfaceHit(controller);
+   point=hit?.world;normal=hit?.normal;
+  }
   else if(this.mode==='pen3d'&&source)point=new THREE.Vector3().fromArray(this.point(controller));
-  else point=(tools.contact||this.hit(controller,['draw','erase'].includes(this.mode)))?.point;
-  this.view.cursor(!vr&&this.sketchPanel&&this.meter.active?null:point,this.meter.active?'#ffc33d':this.color);
+  else{
+   const board=['draw','erase'].includes(this.mode);
+   const hit=tools.contact||(vr&&tools.contactOnly?tools.boardContact():this.hit(controller,board));
+   point=hit?.point;
+   if(vr&&board&&hit?.object)normal=hit.object.getWorldDirection(new THREE.Vector3());
+  }
+  this.view.cursor(!vr&&this.sketchPanel&&this.meter.active?null:point,this.meter.active?'#ffc33d':this.color,vr&&normal);
  }
  reset(){this.meter.clear();this.xrTools.clear();this.paletteBoard=null;this.note=null;this.cancel();this.monitorAddress?.close();this.generation++;this.polling=false;this.mode='select';this.ctx.workshopToolActive=false;this.points=[];this.measurePending=null;this.moving.clear();this.visuals.clear();this.movingAt=0;this.selectedId=null;if(this.view)this.view.clear();if(this.onCloseBrowser)this.onCloseBrowser();}
  dispose(){this.meter.dispose();this.sketchPanel?.dispose();this.unbindPanelPointer?.();this.reset();this.disposed=true;const ray=this.ctx.raycontrol;for(const [name,state]of [[this.stateName,this.state],[this.controlsName,this.controlsState]])if(ray&&ray.states[name]===state){ray.deactivateState(name);delete ray.states[name];}if(this.view)this.view.dispose();}

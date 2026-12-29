@@ -56,7 +56,10 @@ function keyFor(mesh,root,scope) {
     }
     path='/'+o.name+':'+ordinal+path;
   }
-  const g=mesh.geometry, text=scope+'|'+path+'|'+g.attributes.position.count+'|'+(g.index?.count||0);
+  // Topology on the working copy changes when refining. A scene refresh
+  // must still bind earlier paint, edits and history to the original scan.
+  const g=sculptureOf(mesh)?.base||mesh.geometry;
+  const text=scope+'|'+path+'|'+g.attributes.position.count+'|'+(g.index?.count||0);
   let hash=2166136261;
   for(let i=0;i<text.length;i++)hash=Math.imul(hash^text.charCodeAt(i),16777619);
   return 'ink-'+(hash>>>0).toString(36);
@@ -482,7 +485,7 @@ function fitPatch(layer,edit){
 
 export function surfacePatch(mesh,stroke,bake=false,erasers=[]) {
   if(stroke.brush==='eraser'||stroke.sculpt)return null;
-  const edit=sculptureOf(mesh),g=edit?.base||mesh.geometry,index=g.index,pos=g.attributes.position,tree=getGeometryTree(g);
+  const edit=sculptureOf(mesh),g=edit?.rest||mesh.geometry,index=g.index,pos=g.attributes.position,tree=getGeometryTree(g);
   const binding=[],weights=new V();
   const vertices=[],nibs=[],normals=[],flow=[],normalMatrix=new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld);
   const inv=new THREE.Matrix4().getInverse(mesh.matrixWorld);
@@ -514,10 +517,10 @@ export function surfacePatch(mesh,stroke,bake=false,erasers=[]) {
     const from=sizeAt(Math.max(0,i-1)),to=sizeAt(i);
     const radius=Math.max(from,to),localPad=radius*scale;
     r0=from/radius;r1=to/radius;dose=stroke.pressure?.[i]??0;
-    const face=faces[i]*3;
-    if(face+2>=(index?index.count:pos.count))return null;
-    read(frame.a,face);read(frame.b,face+1);read(frame.c,face+2);
     const tip=new V().fromArray(points[i]);
+    const face=(edit?edit.localFace(faces[i],tip):faces[i])*3;
+    if(face<0||face+2>=(index?index.count:pos.count))return null;
+    read(frame.a,face);read(frame.b,face+1);read(frame.c,face+2);
     if(frame.closestPointToPoint(tip,tmp).distanceTo(tip)>.00015)return null;
     // The first segment includes its start cap. Only a deliberate stationary
     // spray needs another impression there.
@@ -736,8 +739,8 @@ export default class SurfaceInk {
     const object=best.object;
     const local=object.worldToLocal(best.point.clone());
     if(Math.max(Math.abs(local.x),Math.abs(local.y),Math.abs(local.z))>1000)return;
-    const rest=sculptureOf(object)?.restPoint(best.faceIndex,local)||local;
-    return {id:this.keys.get(object),local:rest.toArray(),world:best.point,face:best.faceIndex,
+    const edit=sculptureOf(object),rest=edit?.restPoint(best.faceIndex,local)||local;
+    return {id:this.keys.get(object),local:rest.toArray(),world:best.point,face:edit?.originalFace(best.faceIndex)??best.faceIndex,
       uv:best.uv,materialIndex:best.face.materialIndex,
       normal:best.face.normal.clone().applyMatrix3(new THREE.Matrix3().getNormalMatrix(object.matrixWorld)).normalize()};
   }
@@ -759,7 +762,9 @@ export default class SurfaceInk {
       const s=w.items[i];
       if(s.surface!==hit.id||s.sculpt||s.brush==='eraser'||room&&room.hostId!==user&&s.ownerId!==user)continue;
       for(let j=0;j<s.points.length;j++){
-        const vertex=s.faces[j]*3;
+        const edit=sculptureOf(mesh);
+        const vertex=(edit?edit.localFace(s.faces[j],point.fromArray(s.points[j])):s.faces[j])*3;
+        if(vertex<0)continue;
         if(normals&&point.fromBufferAttribute(normals,index?index.getX(vertex):vertex).applyMatrix3(normalMatrix).dot(hit.normal)<=0)continue;
         segment.start.fromArray(s.points[Math.max(0,j-1)]).applyMatrix4(mesh.matrixWorld);
         segment.end.fromArray(s.points[j]).applyMatrix4(mesh.matrixWorld);

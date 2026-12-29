@@ -14,21 +14,23 @@ const valid=data=>{
   return data.inputSource.hand?u.xrHandContact?.valid===true:data.controller.visible!==false;
 };
 const W=1024,H=832;
+const shaftTool=kind=>!['spray','tape','erase','sponge'].includes(kind);
+const gripRadii={pencil:.0047,brush:.005,oil:.005,marker:.009,highlight:.009,spray:.032,tape:.029,erase:.017,
+  knife:.007,charcoal:.0058,pastel:.0073,ink:.0053,sponge:.026};
 
 // Contact volume in the handle frame (+Y down the shaft). Only the simulated
 // controller glove uses a pose profile. Native XRHand joints stay measured.
 function handPose(tool,kind){
-  const handle=new THREE.Group(),shaft=!['spray','tape','erase'].includes(kind);
-  const radius=({pencil:.0047,brush:.005,oil:.005,marker:.009,highlight:.009,spray:.032,tape:.029,erase:.017,
-    knife:.007,charcoal:.0058,pastel:.0073})[kind];
+  const handle=new THREE.Group(),shaft=shaftTool(kind);
+  const radius=gripRadii[kind];
   handle.position.fromArray(tool.userData.gripCenter);
   if(shaft)handle.rotation.x=Math.PI/2;
-  if(kind==='erase')handle.rotation.z=Math.PI/2;
+  if(kind==='erase'||kind==='sponge')handle.rotation.z=Math.PI/2;
   handle.userData.editorRuntimeHelper=true;handle.userData.editorNonCollidable=true;
   tool.add(handle);
-  const half=new V(radius,shaft ? .045 :kind==='spray' ? .068 :kind==='tape' ? .028 :.038,kind==='erase' ? .011 :radius);
+  const half=new V(radius,shaft ? .045 :kind==='spray' ? .068 :kind==='tape' ? .028 :.038,kind==='erase' ? .011 :kind==='sponge' ? .022 :radius);
   return {object:tool,handle,held:true,handleRadius:radius,shape:shaft||kind==='spray'?'cylinder':'box',
-    profile:shaft?'tweak':kind==='spray'?'trigger':'generic',contactBounds:new THREE.Box3(half.clone().negate(),half)};
+    artGrip:true,profile:shaft?'tripod':kind,contactBounds:new THREE.Box3(half.clone().negate(),half)};
 }
 
 export default class WorkshopXRTools {
@@ -36,6 +38,8 @@ export default class WorkshopXRTools {
     this.w=w;
     this.origin=new V();this.rotation=new THREE.Quaternion();this.tipPoint=new V();
     this.scratch=new V();this.inverse=new THREE.Matrix4();
+    this.penBack=new V();this.penAcross=new V();this.penUp=new V();
+    this.method='auto';this.steady=true;this.filtered=new THREE.Quaternion();this.anchor=new V();
     this.closed=new WeakMap();this.regions=[];
     this.launcher=new XRMenuLauncher(w.ctx,{
       label:()=>w.meter.active||!w.sketchEnabled?'Metro':'Sketch',hint:()=>w.toolsLabel,
@@ -47,30 +51,33 @@ export default class WorkshopXRTools {
       open:()=>this.open()
     });
   }
-  get handedness(){return this.side||this.w.ctx.handedness||'right';}
+  get handedness(){return this.side||this.controllerSide||this.w.ctx.handedness||'right';}
+  get contactOnly(){return this.method==='tip'&&this.kind!=='spray'&&(this.w.surfacePainting||['draw','erase'].includes(this.w.mode));}
+  accepts(c){return !this.side||this.rows.some(r=>r.controller===owner(c)&&r.inputSource?.handedness===this.side);}
   get rows(){return this.w.ctx.raycontrol?.controllers||[];}
   get kind(){
     const w=this.w;
     if(w.meter.active)return 'tape';
     if(w.erasing)return 'erase';
+    if(['sponge','ink'].includes(w.activePaint?.kind))return w.activePaint.kind;
     if(w.activePaint?.flat!=null)return w.activePaint.kind;
     if(w.sculpting)return 'brush';
     if(drawing(w.mode))return w.brush;
   }
   available(c){return valid(this.rows.find(d=>d.controller===owner(c)));}
   bind(c){
-    if(!this.w.ctx.vrMode)return;
+    if(!this.w.ctx.vrMode||!this.accepts(c))return;
     const source=this.rows.find(d=>d.controller===owner(c));
     if(!valid(source))return;
     if(this.controller!==source.controller)this.detach();
     this.controller=source.controller;
-    this.side=source.inputSource.handedness;
+    this.controllerSide=source.inputSource.handedness;
   }
   detach(){
     if(this.contactToken)this.w.cancel(this.contactToken);
     if(this.pinchToken)this.w.cancel(this.pinchToken);
     this.pinchToken=null;
-    this.contactToken=null;this.contact=null;
+    this.contactToken=null;this.contact=null;this.sampled=false;this.tracking=false;
     if(this.controller?.userData.xrSketchGrip?.object===this.held&&this.held)delete this.controller.userData.xrSketchGrip;
     if(this.held)this.w.view.disposeNode(this.held);
     this.held=null;this.controller=null;this.toolKey='';
@@ -82,21 +89,48 @@ export default class WorkshopXRTools {
     frame.updateWorldMatrix(true,false);
     this.rotation.setFromRotationMatrix(this.inverse.extractRotation(frame.matrixWorld));
     this.origin.setFromMatrixPosition(frame.matrixWorld);
-    if(hand?.pinchValid && !['spray','tape','erase'].includes(kind)){
-      // The tracking adapter places the grip at the measured thumb/index midpoint.
+    if(hand&&shaftTool(kind)){
+      if(!hand.pinchValid)return false;
       this.origin.setFromMatrixPosition(grip.matrixWorld);
+      // The thumb/index midpoint locates the grip. The web locates the
+      // back of the shaft. A third finger resolves roll for flat tips.
+      if(hand.penWeb){
+        const back=this.penBack.copy(hand.penWeb).applyMatrix4(grip.parent.matrixWorld).sub(this.origin);
+        const across=this.penAcross;
+        if(back.lengthSq()>.0004){
+          back.normalize();
+          const sign=this.controllerSide==='left'?-1:1;
+          if(hand.penSupport)across.copy(hand.penSupport).applyMatrix4(grip.parent.matrixWorld).sub(this.origin).multiplyScalar(sign);
+          else across.set(1,0,0).applyQuaternion(this.rotation);
+          across.projectOnPlane(back);
+          if(across.lengthSq()<.000025)across.set(1,0,0).applyQuaternion(this.rotation).projectOnPlane(back);
+          if(across.lengthSq()>1e-6){
+            across.normalize();this.penUp.crossVectors(back,across);
+            this.rotation.setFromRotationMatrix(this.inverse.makeBasis(across,this.penUp,back));
+          }
+        }
+        // Dampen small optical jitter only. Reset after tracking loss and
+        // never drag the tool behind a quick hand movement or a hand swap.
+        const now=performance.now(),travel=this.anchor.distanceTo(this.origin);
+        if(this.steady&&this.tracking&&now-this.lastPose<80&&travel<.012){
+          const mix=Math.max(.25,1-Math.exp(-(now-this.lastPose)/18),travel/.012);
+          this.origin.lerp(this.anchor,1-mix);this.rotation.slerp(this.filtered,1-mix);
+        }
+        this.lastPose=now;this.tracking=true;this.filtered.copy(this.rotation);this.anchor.copy(this.origin);
+      }
     }
     return true;
   }
   place(){
     const c=this.controller,kind=this.kind,w=this.w;
     if(!c||!kind||!this.pose(c,kind))return false;
-    const key=kind+w.color;
+    const key=kind+w.color+!!c.userData.xrHandContact;
     if(key!==this.toolKey){
       if(this.held)w.view.disposeNode(this.held);
       this.held=instrument(kind,w.color);
       this.held.traverse(o=>{o.raycast=()=>{};o.userData.editorRuntimeHelper=true;o.userData.editorNonCollidable=true;});
       if(!c.userData.xrHandContact)c.userData.xrSketchGrip=handPose(this.held,kind);
+      else delete c.userData.xrSketchGrip;
       this.held.name='En mano · '+kind;
       w.view.group.add(this.held);this.toolKey=key;
     }
@@ -116,6 +150,7 @@ export default class WorkshopXRTools {
     const grip=c?.userData.gripObject;
     if(!grip?.visible||!grip.parent)return;
     grip.updateWorldMatrix(true,false);
+    const origin=new V().setFromMatrixPosition(grip.matrixWorld);
     let best=.072,match;
     for(const [id,entry] of w.view.nodes){
       if(!entry.boardTools)continue;
@@ -126,9 +161,9 @@ export default class WorkshopXRTools {
         if(parent)continue;
         const p=this.scratch.fromArray(tool.userData.gripCenter);
         tool.localToWorld(p);
-        const distance=this.origin.setFromMatrixPosition(grip.matrixWorld).distanceTo(p);
+        const distance=origin.distanceTo(p);
         if(distance>=best)continue;
-        if(w.ctx.collisionWorld?.rayBlocked?.(this.origin,p,{ignore:[c,tool]}))continue;
+        if(w.ctx.collisionWorld?.rayBlocked?.(origin,p,{ignore:[c,tool]}))continue;
         match={id,action:tool.userData.workshopAction};best=distance;
       }
     }
@@ -136,7 +171,7 @@ export default class WorkshopXRTools {
   }
   pickup(c){
     const data=this.rows.find(d=>d.controller===owner(c));
-    if(!valid(data))return false;
+    if(!valid(data)||!this.accepts(c))return false;
     c=data.controller;
     const match=this.nearby(c);
     if(!match)return false;
@@ -158,7 +193,7 @@ export default class WorkshopXRTools {
   // A tracked nib never extrapolates a line through the back of the board.
   boardContact(){
     const w=this.w;
-    if(!['draw','erase'].includes(w.mode)||!this.held?.visible||this.kind==='spray')return;
+    if(this.method==='ray'||!['draw','erase'].includes(w.mode)||!this.held?.visible||this.kind==='spray')return;
     const started=this.contactToken,margin=started ? .018 :.006;
     for(const [id,entry] of w.view.nodes){
       if(!entry.boardTools||entry.bar?.mode!=='open'||!w.canDrawBoard(id)||started&&w.gesture?.boardId!==id)continue;
@@ -180,7 +215,7 @@ export default class WorkshopXRTools {
   // Contact starts in the last 6 mm of the nib. Cast from the handle side
   // so a tip slightly inside the sculpture can still hit the front face.
   surfaceContact(){
-    if(!this.w.surfacePainting||!this.held?.visible||this.kind==='spray')return;
+    if(this.method==='ray'||!this.w.surfacePainting||!this.held?.visible||this.kind==='spray')return;
     const direction=new V(0,0,-1).applyQuaternion(this.rotation);
     const origin=this.tipPoint.clone().addScaledVector(direction,-.022);
     const hit=this.w.view.ink.pick({origin,direction});
@@ -198,7 +233,11 @@ export default class WorkshopXRTools {
     const w=this.w;
     if(this.contactToken&&w.gesture?.controller!==this.contactToken)this.contactToken=null;
     if(w.gesture&&!this.contactToken)return;
-    this.contact=w.surfacePainting?this.surfaceContact():this.boardContact();
+    const hand=this.controller?.userData.xrHandContact;
+    // Opening a tracked hand should lift a pen, even while it still
+    // intersects a canvas. Controller grips have no measured fingertip gap.
+    const open=hand?.pinchDistance!=null&&!(hand.pinching||!shaftTool(this.kind)&&hand.grasping);
+    this.contact=open?null:w.surfacePainting?this.surfaceContact():this.boardContact();
     // A sample must not become a mark on the next frame of the same touch.
     if(!this.contact)this.sampled=false;
     if(this.sampled)return;
@@ -226,11 +265,15 @@ export default class WorkshopXRTools {
     if(ctx.cameraRig&&ctx.raycontrol&&w.dom?.body)this.launcher.update();
     if(this.menu?.visible||w.monitorAddress?.mesh||w.panelGesture){
       if(this.held)this.held.visible=false;
-      if(this.controller?.userData.xrSketchGrip)this.detach();
+      if(this.controller)this.detach();
       return;
     }
+    if(this.waitForLift){
+      if(this.rows.some(r=>r.controller.userData.xrHandContact?.pinching&&valid(r)))return;
+      this.waitForLift=false;
+    }
     for(const row of this.rows){
-      if(!valid(row))continue;
+      if(!valid(row)||!this.accepts(row.controller))continue;
       const c=row.controller,hand=c.userData.xrHandContact;
       const closed=!!(hand?.pinching||hand?.grasping||row.inputSource.gamepad?.buttons?.[1]?.pressed);
       const start=closed&&!this.closed.get(c);
@@ -241,7 +284,7 @@ export default class WorkshopXRTools {
       if(this.pinchToken?.controller===c&&!hand?.pinching){
         w.release(this.pinchToken);this.pinchToken=null;
       }
-      if(start&&hand?.pinching&&c.visible===false&&!w.gesture&&!row.active&&
+      if(start&&hand?.pinching&&c.visible===false&&!w.gesture&&!row.active&&!this.contactOnly&&
          (w.mode==='pen3d'||w.meter.active&&w.meter.free&&w.mode!=='dimensions')){
         this.bind(c);
         if(this.place()){
@@ -260,7 +303,7 @@ export default class WorkshopXRTools {
       if(row)this.bind(row.controller);
     }
     if(!this.place()){
-      if(this.held){w.cancel(this.controller);this.detach();}
+      if(this.controller){w.cancel(this.controller);this.detach();}
       return;
     }
     this.direct();
@@ -295,6 +338,7 @@ export default class WorkshopXRTools {
   close(){
     if(!this.menu?.visible)return;
     this.menu.visible=false;
+    this.waitForLift=this.rows.some(r=>r.controller.userData.xrHandContact?.pinching);
     this.w.ctx.workshopToolActive=this.w.mode!=='select';
     this.hovered=null;
     this.w.syncControlTargets();
@@ -333,13 +377,21 @@ export default class WorkshopXRTools {
       const cell=(W-44)/items.length;
       items.forEach(([key,text,run,active,fill],i)=>{
         const x=24+i*cell,width=cell-6;
-        d.fillStyle=fill||(active?'#99f0d4':'#1c414f');
+        d.fillStyle=fill||(active?'#99f0d4':y===20?'#16313d':key==='put'?'#483039':'#1c414f');
         block(x,y,width,height,fill?24:14);
         if(key===this.hovered||fill&&active){
           d.strokeStyle='#fff';d.lineWidth=5;block(x+3,y+3,width-6,height-6,fill?21:12,true);
         }
-        d.fillStyle=active?'#102935':'#f1fffd';d.font='bold 31px sans-serif';
-        if(text)d.fillText(text,x+width/2,y+height/2,width-14);
+        d.fillStyle=active?'#102935':'#f1fffd';
+        if(text){
+          d.font='600 30px sans-serif';
+          if(d.measureText(text).width>width-16)d.font='600 25px sans-serif';
+          if(text.includes(' ')&&d.measureText(text).width>width-16&&height>=64){
+            const words=text.split(' '),at=Math.ceil(words.length/2);
+            d.fillText(words.slice(0,at).join(' '),x+width/2,y+height/2-14,width-12);
+            d.fillText(words.slice(at).join(' '),x+width/2,y+height/2+14,width-12);
+          }else d.fillText(text,x+width/2,y+height/2,width-12);
+        }
         this.regions.push({key,x,y,width,height,run});
       });
     };
@@ -352,10 +404,34 @@ export default class WorkshopXRTools {
     const board=w.items.find(i=>i.kind==='board'&&i.id===w.selectedId)||w.items.find(i=>i.kind==='board'&&w.canDrawBoard(i.id));
     const note=w.shape==='note'&&!w.erasing;
     row(20,[w.sketchEnabled&&['sketch','Sketch',()=>tab('sketch'),this.page==='sketch'],w.meterEnabled&&['metro','Metro',()=>tab('metro'),this.page==='metro'],
-      ['side',this.handedness==='left'?'Izquierda':'Derecha',()=>{
-        const side=this.handedness==='left'?'right':'left';
-        this.detach();this.side=side;
-      }],['close','Cerrar',()=>this.close()]].filter(Boolean));
+      ['side','Mano · '+(this.handedness==='left'?'Izq.':'Der.'),()=>{
+        if(this.page==='grip')this.page=this.previousPage;
+        else{this.previousPage=this.page;this.page='grip';}
+      },this.page==='grip'],['close','Cerrar',()=>this.close()]].filter(Boolean));
+    if(this.page==='grip'){
+      const caption=(text,y)=>{
+        d.font='600 28px sans-serif';d.fillStyle='#b7e2dd';d.fillText(text,W/2,y,W-60);
+      };
+      caption('Mano que sostiene la herramienta',139);
+      row(176,[['auto','Automática'],['left','Izquierda'],['right','Derecha']].map(([id,label])=>
+        ['hand-'+id,label,()=>{this.detach();this.side=id==='auto'?null:id;this.controllerSide=null;},
+          (this.side||'auto')===id]));
+      const missing=this.side&&!this.rows.some(r=>r.inputSource?.handedness===this.side&&valid(r));
+      caption(missing?'Mano sin seguimiento. Prueba Automática.':'La otra mano puede seguir usando el menú.',292);
+      if(this.previousPage!=='metro'){
+        caption('Contacto con el lienzo y la escultura',366);
+        row(400,[['auto','Mixto'],['tip','Solo punta'],['ray','Solo rayo']].map(([id,label])=>
+          ['method-'+id,label,()=>{this.method=id;},this.method===id]));
+        caption(this.kind==='spray'?'Aerosol · usa el gatillo o la pinza para pulverizar.':
+          this.method==='ray'?'Apunta y pulsa para trabajar a distancia.':
+          this.method==='tip'?'Toca para pintar. Levanta la punta para terminar.':'Toca la superficie o usa el rayo a distancia.',514);
+        row(556,[['steady','Estabilizar la pinza',()=>{this.steady=!this.steady;this.tracking=false;},this.steady],
+          ['reset-grip','Restablecer',()=>{this.detach();this.steady=true;this.side=this.controllerSide=null;this.method='auto';}]]);
+        caption('Con manos libres, junta el pulgar y el índice al pintar.',677);
+      }
+      row(726,[['return','Volver',()=>{this.page=this.previousPage;}],['use','Listo',()=>this.close(),true]],84);
+      this.menu.material.map.needsUpdate=true;return;
+    }
     const layer=w.activeLayer(board);
     if(this.page==='materials'&&w.surfacePainting){
       const kind=w.coating?.kind||'plain',preset=sketch.coatings[kind];
@@ -440,6 +516,22 @@ export default class WorkshopXRTools {
         ['mix-use','Usar mezcla',()=>{w.color=w.mixedColor;}],['use','Pintar',()=>this.close(),true]].filter(Boolean),84);
       this.menu.material.map.needsUpdate=true;return;
     }
+    if(this.page==='library'&&w.roomId)this.page='art';
+    if(this.page==='library'){
+      const pages=Math.max(1,Math.ceil(this.copies.length/4)),start=this.copyPage*4;
+      d.fillStyle='#c2ede4';d.font='bold 32px sans-serif';
+      d.fillText(this.copies.length?'Mis copias · '+(this.copyPage+1)+' / '+pages:'Aún no hay copias en esta sala',512,150);
+      this.copies.slice(start,start+4).forEach((key,i)=>{
+        const stamp=new Date(key[1]).toLocaleString('es-EC',{dateStyle:'short',timeStyle:'short'});
+        row(198+i*96,[['copy-'+i,stamp+'  ·  '+key[3],async()=>{
+          await w.art.reopen(key);this.close();
+        }]],86);
+      });
+      if(pages>1)row(600,[['prev-copy','Anterior',()=>{this.copyPage=(this.copyPage+pages-1)%pages;}],
+        ['next-copy','Siguiente',()=>{this.copyPage=(this.copyPage+1)%pages;}]]);
+      row(726,[['return','Volver a Obras',()=>{this.page='art';}]],84);
+      this.menu.material.map.needsUpdate=true;return;
+    }
     if(this.page==='art'){
       const format=this.format||'landscape',art=w.art,targets=Array.from(art.targets());
       const target=targets.find(([id])=>id===this.artTarget)||targets.find(([id])=>id===art.current())||targets.at(-1);
@@ -451,10 +543,16 @@ export default class WorkshopXRTools {
         !w.roomId&&['study','Practicar con paisaje',async()=>{await art.openStudy();this.page='layers';}]].filter(Boolean));
       caption('Obra en esta sala',403);
       row(439,[['prev-art','Anterior',()=>move(-1)],['work',target?.[1]||'Sin pintura',()=>{if(target&&w.items.some(i=>i.id===target[0]&&i.canvasFormat)){art.focus(target[0]);this.close();}}],['next-art','Siguiente',()=>move(1)]]);
-      if(target)row(538,[['save-art','Guardar copia',async()=>{
+      const library=!w.roomId&&['library','Mis copias',async()=>{
+        const generation=w.generation,copies=await art.list();
+        if(!this.menu?.visible||this.page!=='art'||w.roomId||generation!==w.generation)return;
+        this.copies=copies;this.copyPage=0;this.page='library';
+      }];
+      if(target||library)row(538,[target&&['save-art','Guardar copia',async()=>{
         await art.save(target[0]);this.savedArt=target[0];if(this.menu?.visible)this.paint();
-      },true],['export-art','Descargar',()=>art.download(target[0])]]);
-      caption(target&&this.savedArt===target[0]?'Copia guardada en este navegador':'Las copias se abren desde Sketch · Obras',660);
+      },true],target&&['export-art','Descargar',()=>art.download(target[0])],library].filter(Boolean));
+      caption(target&&this.savedArt===target[0]?'Copia guardada en este navegador':
+        w.roomId?'Abre las copias en el taller individual':'Las copias se guardan en este navegador',660);
       row(726,[['return','Volver a Sketch',()=>tab('sketch')],['use','Usar',()=>this.close(),true]],84);
       this.menu.material.map.needsUpdate=true;return;
     }
@@ -478,12 +576,18 @@ export default class WorkshopXRTools {
         const buttons=Object.entries(sketch.sculptTools).map(([key,[label]])=>['sculpt-'+key,label,()=>w.setSculpt(key),s.tool===key]);
         row(200,buttons.slice(0,3));row(292,buttons.slice(3));
         row(384,[['size-','− 5 mm',()=>w.adjustSculpt('width',-.005)],['size','Diámetro '+Math.round(s.width*1000)+' mm',()=>w.adjustTip(5)],['size+','+ 5 mm',()=>w.adjustSculpt('width',.005)]]);
-        row(476,[['force-','− 5 %',()=>w.adjustSculpt('strength',-.05)],['force','Fuerza '+Math.round(s.strength*100)+' %',()=>w.adjustTip(5)],['force+','+ 5 %',()=>w.adjustSculpt('strength',.05)]]);
+        if(s.tool==='refine'){
+          d.fillStyle='#b7e2dd';d.font='600 28px sans-serif';
+          d.fillText('Un toque subdivide la zona para trabajar detalles.',512,512,930);
+        }else row(476,[['force-','− 5 %',()=>w.adjustSculpt('strength',-.05)],['force','Fuerza '+Math.round(s.strength*100)+' %',()=>w.adjustTip(5)],['force+','+ 5 %',()=>w.adjustSculpt('strength',.05)]]);
         row(568,[['surface','Volver a pintar',()=>w.setSurfaceMode(true)],['clay','Arcilla',()=>w.toggleClay(),!!s.clay],['art-save','Guardar copia',async()=>{await w.art.save();w.studio.message('Copia guardada.');}]]);
         row(726,[['undo','Deshacer',()=>w.undoInk()],['redo','Rehacer',()=>w.redoInk()],['put','Soltar',()=>{this.close();w.setMode('select');}],['use','Usar',()=>this.close(),true]],84);
         this.menu.material.map.needsUpdate=true;return;
       }
-      row(200,Object.entries(sketch.brushes).map(([key,label])=>[key,label,()=>w.setBrush(key),drawing(w.mode)&&!w.erasing&&!note&&w.brush===key]));
+      row(200,Object.entries(sketch.brushes).map(([key,label])=>[key,label,()=>{
+        if(!board&&w.mode!=='pen3d')w.setMode('pen3d');
+        w.setBrush(key);
+      },drawing(w.mode)&&!w.erasing&&!note&&w.brush===key]));
       if(w.erasing){
         const e=w.eraser;
         row(292,w.maskTool?['hide','reveal'].map(key=>[key,key==='hide'?'Ocultar':'Recuperar',()=>w.setLayerMask(key),w.maskTool.mode===key]):
@@ -517,7 +621,7 @@ export default class WorkshopXRTools {
     if(this.page==='sketch')bottom.splice(1,0,['redo','Rehacer',()=>w.redoInk()]);
     if(this.page==='sketch'&&w.mode==='pen3d'&&!w.surfacePainting)bottom.unshift(['surface','Superficie',()=>w.setSurfaceMode(true)]);
     if(this.page==='metro'&&w.mode==='distance')bottom.unshift(['new-measure','Nueva',()=>m.path.restart()]);
-    if(this.page==='sketch'&&board)bottom.unshift(['note','Nota',()=>this.note(board)]);
+    if(this.page==='sketch'&&board&&!board.canvasFormat&&w.mode!=='pen3d')bottom.unshift(['note','Nota',()=>this.note(board)]);
     bottom.push(['use','Usar',()=>{
       if(this.page==='sketch'&&!drawing(w.mode))changeMode(board?'draw':'pen3d');
       if(this.page==='metro'&&!m.active)changeMode('distance');
@@ -533,6 +637,7 @@ export default class WorkshopXRTools {
   }
   clear(){
     this.detach();this.launcher.releaseResources();
+    this.waitForLift=false;this.copies=null;
     if(this.menu)this.w.view.disposeNode(this.menu);
     this.menu=null;this.d=null;this.regions=[];this.closed=new WeakMap();
   }

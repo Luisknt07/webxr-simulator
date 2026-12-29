@@ -221,6 +221,12 @@ export function updateXRGrip(renderer, controller, source, frame, delta) {
     }
     if (contact.pinchValid) {
       contact.thumbTip = jointPoint(thumb);
+      const indexBase=poses.get('index-finger-phalanx-proximal'),thumbBase=poses.get('thumb-phalanx-proximal');
+      const support=poses.get('middle-finger-phalanx-distal');
+      if(indexBase&&thumbBase){
+        contact.penWeb=jointPoint(indexBase).lerp(jointPoint(thumbBase),.5);
+        if(support)contact.penSupport=jointPoint(support);
+      }
       contact.pinchDistance = contact.thumbTip.distanceTo(contact.indexTip);
       contact.pinching = contact.pinchDistance < (prior?.pinching ? .045 : .025);
       grip.matrix.fromArray(wrist.transform.matrix).setPosition(contact.thumbTip.clone().lerp(contact.indexTip, .5));

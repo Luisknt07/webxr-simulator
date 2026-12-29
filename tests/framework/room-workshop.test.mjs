@@ -1447,6 +1447,57 @@ test('sculpting by direct XR contact commits on lift, grabs in depth and cancels
  }finally{w.dispose();mesh.geometry.dispose();mesh.material.dispose();}
 });
 
+test('local detail keeps the original, watertight edges, paint, UVs and reversible fine edits',async()=>{
+ const {w,root}=fixture(),base=new THREE.PlaneBufferGeometry(1,1,8,8);
+ const mesh=new THREE.Mesh(base,new THREE.MeshStandardMaterial());root.add(mesh);
+ const ray=x=>new THREE.Ray(new THREE.Vector3(x,0,1),new THREE.Vector3(0,0,-1));
+ const commit=async(x=0)=>{
+  const d=w.pointerStroke(null,ray(x),{pointerType:'mouse'},true);
+  await d.end(false);await w.queue;w.tick();
+ };
+ try{
+  w.setMode('pen3d');w.setCoating('gold');await commit();
+  w.setSculpt('raise');w.sculpt.width=.20;await commit();
+  const coarse=mesh.geometry.attributes.position.array.slice();
+  w.setSculpt('refine');await commit();
+  const g=mesh.geometry,{position:p,uv}=g.attributes,edges=new Map(),fine=p.array.slice();
+  assert(g.index.count>base.index.count&&g.index.count<base.index.count*4);
+  assert.deepEqual(fine.slice(0,coarse.length),coarse);
+  for(let i=0;i<p.count;i++){
+   assert.equal(uv.getX(i),.5+p.getX(i));assert.equal(uv.getY(i),.5+p.getY(i));
+  }
+  for(let i=0;i<g.index.count;i+=3){
+   const ids=[0,1,2].map(k=>g.index.getX(i+k));
+   const t=new THREE.Triangle(...ids.map(k=>new THREE.Vector3().fromBufferAttribute(p,k)));
+   assert(t.getNormal(new THREE.Vector3()).z>0);
+   for(let j=0;j<3;j++){
+    const key=[ids[j],ids[(j+1)%3]].sort((a,b)=>a-b).join(',');
+    edges.set(key,(edges.get(key)||0)+1);
+   }
+  }
+  for(const [key,n] of edges){
+   const [i,j]=key.split(',').map(Number);
+   const outer=['getX','getY'].some(axis=>Math.abs(p[axis](i)+p[axis](j))===1);
+   assert.equal(n,outer?1:2,key);
+  }
+  const [paint,,detail]=w.captureDrawings();
+  assert.throws(()=>schema.item({...detail,points:detail.points.concat(detail.points),faces:detail.faces.concat(detail.faces)}));
+  const ink=w.view.ink,layer=w.view.nodes.get(paint.id).node;
+  ink.collect();ink.syncSculpt(w.items);w.tick();
+  assert.equal(ink.targets.get(paint.surface),mesh);
+  assert.equal(mesh.geometry,g);
+  assert(layer.children[0].geometry.attributes.restPosition);
+  await w.undoInk();w.tick();assert.deepEqual(mesh.geometry.attributes.position.array,coarse);
+  await w.redoInk();w.tick();assert.deepEqual(mesh.geometry.attributes.position.array,fine);
+  const height=()=>ink.pick(ray(.0625)).world.z,before=height();
+  w.setSculpt('raise');w.sculpt.width=.04;await commit(.0625);
+  assert(height()>before);
+  ink.comparing=true;w.tick();assert.equal(mesh.geometry,base);assert.equal(base.attributes.position.getZ(40),0);
+  ink.comparing=false;w.tick();assert(height()>before);
+  await w.undoInk();w.tick();assert.equal(height(),before);
+ }finally{w.dispose();mesh.material.dispose();base.dispose();}
+});
+
 test('sculpting wrist controls share diameter, force, reset and paint mode with desktop',()=>{
  const f=fixture(),{w}=f;
  try{
@@ -1460,7 +1511,7 @@ test('sculpting wrist controls share diameter, force, reset and paint mode with 
   for(const key of Object.keys(schema.sketch.sculptTools)){
    press('sculpt-'+key);assert.equal(w.sculpt.tool,key);assert(w.sculpting);
   }
-  press('size+');press('force-');assert.equal(w.sculpt.width,.105);assert.equal(w.sculpt.strength,.3);
+  press('sculpt-grab');press('size+');press('force-');assert.equal(w.sculpt.width,.105);assert.equal(w.sculpt.strength,.3);
   press('clay');assert(w.sculpt.clay);
   w.adjustTip(5);assert.equal(w.sculpt.width,.1);assert.equal(w.sculpt.strength,.35);
   press('surface');assert(w.surfacePainting&&!w.sculpting);
@@ -1899,6 +1950,146 @@ function trackWorkshopHand(f,side='left',hand=true){
  f.ray.controllers=f.ray.controllers.filter(r=>r.controller!==controller).concat(row);
  return {controller,grip,row};
 }
+// Measure the actual skinned glove against the shaft in tool coordinates.
+// A joint close to the shaft is insufficient if its pad floats or clips.
+function padGaps(hand,tool,radius){
+ const {position,skinIndex,skinWeight}=hand.geometry.attributes,s=hand.skeleton;
+ const inverse=new THREE.Matrix4().getInverse(tool.matrixWorld),p=new THREE.Vector3(),v=new THREE.Vector3();
+ const fingers=['thumb','index','middle'],gaps=fingers.map(()=>Infinity);
+ for(let i=0;i<position.count;i++){
+  p.setScalar(0);
+  let max=0,name='';
+  for(let j=0;j<4;j++){
+   const k=skinIndex.array[4*i+j],weight=skinWeight.array[4*i+j];
+   if(!weight)continue;
+   if(weight>max){max=weight;name=s.bones[k].name;}
+   v.fromBufferAttribute(position,i).applyMatrix4(s.boneInverses[k]).applyMatrix4(s.bones[k].matrixWorld);
+   p.addScaledVector(v,weight);
+  }
+  const finger=fingers.findIndex(prefix=>name.startsWith(prefix));
+  if(finger<0||!/distal|tip/.test(name))continue;
+  p.applyMatrix4(inverse);
+  const {x,y,z}=p,kind=tool.userData.sketchTool;
+  let gap=Infinity;
+  if(kind==='sponge')gap=.025*(Math.hypot(x/.038,y/.026,(z-.022)/.022)-1);
+  else if(kind==='erase')gap=Math.max(Math.abs(x)-.038,Math.abs(y)-.0175,Math.abs(z-.015)-.015);
+  else if(kind==='tape')gap=Math.max(Math.abs(x)-.030,Math.abs(y+.013)-.028,Math.abs(z-.052)-.029);
+  else if(kind==='spray'){
+   const radial=Math.hypot(x,z-.034);
+   gap=finger===1?Math.max(radial-.01,Math.abs(y)-.007):Math.max(radial-.032,Math.abs(y+.09)-.068);
+  }else if(Math.abs(z-tool.userData.gripCenter[2])<.022)gap=Math.hypot(x,y)-radius;
+  gaps[finger]=Math.min(gaps[finger],gap);
+ }
+ return gaps;
+}
+test('the rendered controller glove contacts writing shafts, pads and spray button on either hand',async()=>{
+ const {createXRGrip,updateXRGrip,disposeXRGrip}=require('../support/load-xr-grip.js')(THREE);
+ const renderer={xr:{getReferenceSpace:()=>({})}};
+ const pose=new THREE.Matrix4().makeRotationY(.48).setPosition(new THREE.Vector3(.1,1.2,-.4));
+ const frame={getPose:()=>({transform:{matrix:pose.elements}})};
+ for(const side of ['left','right']){
+  const f=fixture(),{w}=f,{controller,row}=trackWorkshopHand(f,side,false);
+  row.inputSource.gripSpace={};
+  const grip=createXRGrip(renderer,controller,0);f.scene.add(grip);
+  const sync=()=>updateXRGrip(renderer,controller,row.inputSource,frame,.016);
+  try{
+   sync();const {id}=await w.create('board');w.xrTools.bind(controller);
+   const verify=kind=>{
+    w.tick();sync();f.scene.updateMatrixWorld(true);
+    const hand=grip.xrInputVisual.skin,tool=w.xrTools.held,interaction=controller.userData.xrSketchGrip;
+    assert(hand.root.visible);assert.equal(tool.userData.sketchTool,kind);
+    assert(tool.matrixWorld.elements.every(Number.isFinite));
+    assert.equal(interaction.profile,['erase','sponge','spray','tape'].includes(kind)?kind:'tripod');
+    const gaps=padGaps(hand,tool,interaction.handleRadius);
+    assert(gaps.every(d=>Math.abs(d)<.002),side+' '+kind+' gaps in mm '+gaps.map(n=>n*1000));
+   };
+   for(const [kind,medium] of Object.entries(schema.sketch.pigments.media)){
+    w.setMedium(kind);
+    verify(['knife','ink','sponge','charcoal','pastel'].includes(kind)?kind:medium.brush);
+   }
+   for(const kind of ['pencil','brush','marker','oil','highlight','spray','erase','tape']){
+    w.stationAction(['erase','tape'].includes(kind)?kind:'ink:'+kind,id);verify(kind);
+   }
+   w.setMode('select');w.tick();assert(!controller.userData.xrSketchGrip);
+  }finally{disposeXRGrip(controller);w.dispose();}
+ }
+});
+
+function wristButton(w,controller,key){
+ const t=w.xrTools,r=t.regions.find(r=>r.key===key);assert(r,key);
+ w.controlPress({object:t.menu,uv:{x:(r.x+r.width/2)/1024,y:1-(r.y+r.height/2)/832}},controller);
+}
+test('opposite hand operates the wrist menu, pinching draws, lift releases and tracking loss cancels',async()=>{
+ for(const side of ['left','right']){
+  const f=fixture(),{w,root}=f,t=w.xrTools;
+  const hand=trackWorkshopHand(f,side),other=trackWorkshopHand(f,side==='left'?'right':'left');
+  const contact=hand.controller.userData.xrHandContact;
+  Object.assign(contact,{pinchDistance:.012,penWeb:new THREE.Vector3(0,0,.05),
+   penSupport:new THREE.Vector3(side==='left'?-.012:.012,0,0)});
+  const mesh=new THREE.Mesh(new THREE.PlaneBufferGeometry(1,1,20,20),new THREE.MeshStandardMaterial());
+  try{
+   w.setMode('pen3d');w.setBrush('pencil');t.open('sketch');w.tick();
+   const press=key=>wristButton(w,other.controller,key);
+   press('side');press('hand-'+side);press('method-tip');press('use');w.tick();
+   assert.equal(t.controller,hand.controller);assert(t.contactOnly);
+   const tip=t.tip(hand.controller);assert(tip.distanceTo(new THREE.Vector3(0,0,-.043))<1e-6);
+   mesh.position.copy(tip);root.add(mesh);w.view.ink.collected=false;w.tick();
+   w.press(other.controller);assert(!w.gesture);
+   contact.pinching=true;w.press(hand.controller);w.tick();assert(w.gesture?.controller.userData.xrDirectTouch);
+   w.updateCursor();const pointer=w.view.pointer;
+   assert(pointer.visible&&pointer.footprint.visible);
+   assert.equal(pointer.footprint.scale.x,w.tipWidth/2);
+   assert(w.view.tip.scale.x<pointer.footprint.scale.x);
+   contact.pinching=false;w.tick();await w.queue;w.tick();
+   assert(!w.gesture);assert.equal(w.captureDrawings().length,1);
+   contact.pinching=true;w.tick();assert(w.gesture);
+   contact.valid=false;w.tick();assert(!w.gesture&&!t.held);
+   contact.valid=true;t.open('sketch');press('side');press('method-ray');press('use');w.tick();
+   assert(!w.gesture);contact.pinching=false;w.tick();contact.pinching=true;w.tick();
+   assert(!w.gesture);assert.equal(w.captureDrawings().length,1);
+   t.open('sketch');press('side');press('reset-grip');assert(!t.side);assert.equal(t.method,'auto');
+  }finally{w.dispose();mesh.material.dispose();mesh.geometry.dispose();}
+ }
+});
+test('wrist controls stay inside the panel and distinct across techniques, layers, hands and sculpt tools',async()=>{
+ const f=fixture(),{w}=f,{controller}=trackWorkshopHand(f),t=w.xrTools;
+ const check=()=>{
+  const seen=new Set();
+  for(const r of t.regions){
+   assert(!seen.has(r.key),t.page+' duplicate '+r.key);seen.add(r.key);
+   assert(r.x>=0&&r.y>=0&&r.x+r.width<=1024&&r.y+r.height<=832&&r.width>=88&&r.height>=54,r.key);
+   for(const b of t.regions)if(b!==r)assert(
+    r.x+r.width<=b.x||b.x+b.width<=r.x||r.y+r.height<=b.y||b.y+b.height<=r.y,
+    t.page+' overlaps '+r.key+' / '+b.key);
+  }
+ };
+ const press=key=>{wristButton(w,controller,key);check();};
+ try{
+  await w.art.create('landscape');t.open('sketch');check();
+  press('layers');press('return');press('pigments');
+  for(const key of Object.keys(schema.sketch.pigments.media)){
+   press('paint-'+key);
+   if(w.activePaint.version===2){press('contact');press('return');}
+  }
+  press('return');press('side');press('return');press('erase');press('pen3d');
+  press('materials');press('return');press('sculpt');
+  for(const key of Object.keys(schema.sketch.sculptTools))press('sculpt-'+key);
+  press('surface');press('air');press('art');
+  assert(!w.captureDrawings().length);
+ }finally{w.dispose();}
+});
+test('wrist library pages through individual copies and reopens the selected work',async()=>{
+ const f=fixture(),{w}=f,{controller}=trackWorkshopHand(f);
+ try{
+  const keys=Array.from({length:5},(_,i)=>['scope',1700000000000,'id'+i,'Estudio '+i]);
+  let opened;
+  w.art.list=async()=>keys;w.art.reopen=async key=>{opened=key;};
+  w.xrTools.open('sketch');const press=key=>wristButton(w,controller,key);
+  press('art');press('library');await flush();press('next-copy');press('copy-0');await flush();
+  assert.equal(opened,keys[4]);assert(!w.xrTools.menu.visible);
+ }finally{w.dispose();}
+});
+
 test('XR spray fan responds to the nozzle distance and the trigger controls the flow',async()=>{
  const f=fixture(),{w,root}=f;
  try{

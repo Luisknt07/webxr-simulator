@@ -6,6 +6,46 @@ const vectorOption = value => Array.isArray(value) && value.length === 3 && valu
 const FINGERS = ['thumb', 'index-finger', 'middle-finger', 'ring-finger', 'pinky-finger'];
 const PARTS = ['phalanx-proximal', 'phalanx-intermediate', 'phalanx-distal'];
 
+// Fit independently to the two embedded skins at 4.8 and 9.1 mm shaft
+// radii. The tool points along -Z. Wrist offsets are in the grip frame,
+// then thumb opposition (XYZ), IP flexion, and finger flexion / spread
+// in each bone's rest frame (radians). No XRHand sample is changed.
+const TRIPOD={
+  right:[
+    [[.06757,-.05031,.09860],[.33110,.12216,-.39889,.84637],
+      [-.5054,.1101,-1.4135,.4758,.2230],[.6693,.8884,.5577,.2482],[.6868,1.1949,.7781,.2622]],
+    [[.07524,-.05602,.08987],[.33599,.16480,-.41204,.83077],
+      [-.5284,.1603,-1.4861,.4595,.2722],[.6329,.8263,.5838,.2868],[.6471,1.2883,.8779,.2530]]
+  ],
+  left:[
+    [[-.06532,-.04864,.09898],[.34788,-.12009,.35837,.85798],
+      [-.5080,.1033,-1.2446,.4352,.1308],[.6861,.8329,.6769,.2297],[.6836,1.2193,.7593,.2796]],
+    [[-.07472,-.05563,.08776],[.33714,-.16816,.40431,.83342],
+      [-.5352,.1709,-1.4226,.4197,.0999],[.6632,.8130,.5847,.2913],[.6579,1.3459,.8543,.2976]]
+  ]
+};
+
+// Fixed tool sizes. Same local frame as TRIPOD, thumb in YXZ order, ring and little
+// fingers fitted independently as well. The spray index rests on the cap.
+const ART_GRIPS={
+  spray:{
+    right:[[.05415,.02868,.09194],[.13772,.04915,-.66494,.73244],[-.3737,.7667,-.8028,.8187,-.6008],[.6098,1.2156,.7469,.5703],[.8192,.3526,.8427,-.3346],[.7033,.3344,.6855,-.3594],[.4878,.2598,.5562,-.4112]],
+    left:[[-.04757,.02868,.0924],[.13772,-.04915,.66494,.73244],[-.5049,.8853,-.2305,.2005,1.0697],[.6005,1.206,.931,.6048],[.6792,.6273,.7373,-.3682],[.5709,.5244,.7234,-.3806],[.2997,.4611,.5858,-.4298]]
+  },
+  sponge:{
+    right:[[.01978,.04119,.116],[.15682,-.00613,-.13043,.97896],[-.4532,.63,-1.8496,.2195,.2021],[.6035,1.3823,1.1454,.3088],[.5159,1.6357,1.1518,.3362],[.2689,1.6028,1.1174,.149],[.3588,1.3023,.916,-.0867]],
+    left:[[-.02001,.04143,.116],[.15681,.00645,.12844,.97922],[-.4532,.63,-1.271,.2195,.2574],[.6487,1.3533,1.0908,.2984],[.5073,1.6283,1.1645,.3653],[.2793,1.5987,1.1122,.1544],[.3632,1.2818,.9198,-.11]]
+  },
+  erase:{
+    right:[[.01846,.0429,.116],[.15698,-.01438,-.10207,.98221],[-.4145,.5315,-1.1411,.3243,.2189],[.5297,1.4293,.9055,.2618],[.6126,1.427,1.17,.1958],[.3452,1.4398,1.1325,.1444],[.4128,1.2293,.9181,-.0535]],
+    left:[[-.01532,.04039,.116],[.15599,.02009,.05462,.98604],[-.4495,.5078,-1.278,.2103,.256],[.5127,1.5258,.9892,.3537],[.5778,1.5353,1.1393,.3157],[.3594,1.4627,1.1749,.1845],[.4259,1.2271,.7841,-.0059]]
+  },
+  tape:{
+    right:[[.06047,.00463,.09015],[.08638,-.01285,-.6142,.7843],[-.0358,.7605,-1.5609,-.2668,1.0045],[.9243,.9108,.3373,.3089],[.774,.6872,.6091,.1281],[.71,.5507,.6782,.0588],[.6418,.7086,.4418,-.1393]],
+    left:[[-.05159,.01392,.08882],[.08246,.01043,.593,.8009],[-.2418,.6069,-1.672,-.0339,1.1283],[.7978,1.1998,.5251,.2012],[.6742,.9147,.5369,.0727],[.598,.7196,.7556,-.0102],[.4824,.7483,.8202,-.2994]]
+  }
+};
+
 // Thumb opposition, five independent curls and finger spread. These are visual
 // poses for controllers, never a replacement for measured XRHand joints.
 export const HAND_GRAB_POSES = Object.freeze({
@@ -106,7 +146,33 @@ export default class XRHandPose {
     this.curls = [0, 0, 0, 0, 0]; this.limits = [1, 1, 1, 1, 1]; this.solveTime = 0;
     this.profile = 'relax'; this.initialized = false;
   }
-  reset() {this.initialized = false; this.shape = null; this.interaction = null; this.solveTime = 0;}
+  reset() {this.initialized = false; this.shape = null; this.interaction = null; this.solveTime = 0; this.tripodRadius = null;}
+  artGrip(profile,radius){
+    if(this.tripodRadius===radius&&this.profile===profile)return;
+    this.reset();this.profile=profile;this.tripodRadius=radius;
+    const h=this.hand,side=h.side==='left'?-1:1;
+    let pose=ART_GRIPS[profile]?.[h.side];
+    if(!pose){
+      const [fine,broad]=TRIPOD[h.side],t=clamp((radius-.0048)/.0043);
+      pose=fine.map((row,i)=>row.map((v,j)=>v+t*(broad[i][j]-v)));
+      pose.push([.79,1.18,.76,.13],[.81,1.27,.86,.13]);
+    }
+    const [pos,q,...angles]=pose;
+    h.root.position.fromArray(pos);h.root.quaternion.fromArray(q).normalize();
+    for(let finger=0;finger<5;finger++){
+      const a=angles[finger];
+      for(let joint=0;joint<3;joint++){
+        const bone=this.chains[finger][joint],r=bone.quaternion;
+        r.copy(h.rest.get(bone.name).quaternion);
+        if(!finger&&!joint)r.multiply(this.rotation.setFromEuler(new THREE.Euler(a[0],side*a[1],side*a[2],profile==='tripod'?'XYZ':'YXZ')));
+        else{
+          r.multiply(this.rotation.setFromAxisAngle(X,-a[finger?joint:joint+2]));
+          if(!joint)r.multiply(this.rotation.setFromAxisAngle(Y,side*a[3]));
+        }
+      }
+    }
+    h.root.userData.handGrabPose=this.profile;
+  }
   quaternion(bone, finger, segment, curl, pose, target) {
     target.copy(this.hand.rest.get(bone.name).quaternion);
     const side = this.hand.side === 'left' ? -1 : 1;

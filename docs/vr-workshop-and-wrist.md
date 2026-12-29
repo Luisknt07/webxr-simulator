@@ -259,12 +259,15 @@ Acércate al Ángel y abre **Taller → Sketch → Lápiz 3D → Esculpir**. Cad
 | Suavizar | Integra el relieve con los vértices vecinos. |
 | Moldear | Sujeta y tira del contorno. El movimiento sigue la superficie conectada. |
 | Restituir | Recupera progresivamente la forma de origen en la zona que tocas. Conserva la pintura. |
+| Refinar | Toca una vez y levanta la punta. Subdivide la zona sin cambiar su forma. Reduce el diámetro y usa Volumen o Tallar para añadir detalles. |
 
 Usa **1 / 2** para reducir o ampliar el diámetro y **3 / 4** para bajar o subir la fuerza. **5** restablece 100 mm y 35 %. Ajusta antes de iniciar la pasada. **Ctrl + Z** deshace y **Ctrl + Y** rehace. En pantallas pequeñas minimiza Sketch para disponer de más espacio. En RV elige la herramienta en la muñeca, pulsa **Usar**, toca con la punta y sepárala para terminar.
 
 Activa **Arcilla** para revisar los volúmenes con luz lateral. Mantén pulsado **Ver original** para comparar la geometría y el color. Vuelve a **Pintar** para retocar. En **Obras**, **Guardar copia** conserva la versión editable en este navegador. **Descargar** exporta la forma actual y el material a GLB, incluso si estás inspeccionando la vista de arcilla.
 
-Trabaja sobre una malla estática. Se conservan los triángulos y las coordenadas de textura. Si apenas hay vértices bajo el cursor, aumenta el diámetro. Los movimientos que podrían invertir caras se reducen automáticamente. Revisa los pliegues finos desde varios ángulos porque aún pueden cruzarse superficies cercanas. Para abrir la copia editable necesitas la misma malla de origen.
+Trabaja sobre una malla estática. **Refinar** divide las caras de la zona conectada y ajusta los bordes vecinos. Interpola las coordenadas de textura por separado a cada lado de las costuras. **Restituir** recupera la forma y **Deshacer** permite revertir una subdivisión. Para abrir la copia editable necesitas la misma malla de origen.
+
+El refinado admite mallas completas sin grupos o con un solo grupo completo. Cada toque divide hasta 12.000 aristas de más de 0,8 mm y la copia resultante admite hasta 160.000 caras y 240.000 vértices. Si alcanzas el límite de una pasada, reduce el diámetro. Puedes seguir modelando la malla existente. Los movimientos que podrían invertir caras se reducen automáticamente. Revisa los pliegues finos desde varios ángulos porque aún pueden cruzarse superficies cercanas.
 
 #### Acabados y retoques del Ángel
 
@@ -307,15 +310,27 @@ pizarra. El modo **Desplazar papel** oculta el útil mientras desplazas la hoja.
 
 ### Usar la mano en realidad virtual
 
+En **Sketch → Mano**, elige **Izquierda**, **Derecha** o **Automática**. Pulsa **Listo**. Puedes manejar el menú con la otra mano. Si la mano elegida pierde el seguimiento, el trazo en curso se cancela. Vuelve a mostrar los dedos o elige **Automática** para cambiar de mano.
+
+| Modo | Cómo usarlo |
+| --- | --- |
+| Mixto | Toca de cerca o apunta y pulsa desde lejos. Es el ajuste inicial. |
+| Solo punta | Toca el lienzo, la pizarra o la escultura. Levanta la punta entre trazos. Resulta útil para ojos, contornos y retoques. |
+| Solo rayo | Apunta y usa el gatillo o la pinza. Puedes acercar la mano sin pintar por contacto. |
+
+El aerosol funciona a distancia. El dibujo en el aire sigue la punta libre. En una superficie, el anillo indica el diámetro nominal sobre el plano de contacto. La huella final varía con la técnica, la presión simulada y la inclinación.
+
+Con mandos, el guante coloca pulgar, índice y medio alrededor del mango según su grosor. Con seguimiento de manos, el visor aporta las articulaciones. Sujeta el útil con la pinza del pulgar y el índice y apoya el dedo medio para orientar el canto. **Estabilizar la pinza** filtra las pequeñas oscilaciones. Abre los dedos para levantar el pincel. La presión se estima a partir del contacto y del gatillo cuando está disponible.
+
+En el taller individual, abre **Obras → Guardar copia**. Para recuperarla en la misma sala usa **Obras → Mis copias** y selecciona el nombre y la fecha. Las copias se guardan en el navegador del dispositivo. Una copia local del PC no aparece automáticamente en otro visor.
+
 Acerca el pulgar y el índice al mango de la bandeja. Haz pinza o aprieta el
 agarre del mando. También puedes apuntar al útil y seleccionarlo. La herramienta
 permanece en esa mano para que puedas relajar la pinza. **Soltar** la devuelve
 a la bandeja. El mando usa una postura de dedos según el mango y la mano
 rastreada conserva las articulaciones que proporciona el visor.
 
-- Toca la pizarra con la punta y levántala para terminar el trazo. A distancia,
-  apunta y usa el gatillo o la pinza. El aerosol se acciona a distancia.
-- En **Lápiz 3D** mantén el gatillo o la pinza mientras mueves la punta.
+- En **Lápiz 3D → En el aire** mantén el gatillo o la pinza mientras mueves la punta.
   Si se pierde el seguimiento, se cancela el tramo en curso.
 - Abre **Sketch** en la bandeja o usa el acceso que aparece junto a la otra
   muñeca o frente a ti. En la Bodega también figura **Sketch y metro** en el menú

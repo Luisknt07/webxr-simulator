@@ -191,7 +191,7 @@ export default class SketchPanel {
       raise:'M2 17h3c3 0 2-10 7-10s4 10 7 10h3M12 1v3m-2-1 2-2 2 2',
       carve:'M2 7h3c3 0 2 10 7 10s4-10 7-10h3M12 3v8m-3-3 3 3 3-3',
       smooth:'M2 7l4-3 4 5 5-6 3 4 4-2M2 16q5-4 10 0t10 0',
-      grab:icons.move,restore:icons.undo
+      grab:icons.move,restore:icons.undo,refine:'M3 3h18v18H3zM3 12h18M12 3v18M3 3l18 18M21 3 3 21'
     };
     const toolButtons=Object.entries(sketch.sculptTools).map(([key,[label,hint]])=>{
       const b=button(sculptTools,label,()=>workshop.setSculpt(key));
@@ -202,6 +202,7 @@ export default class SketchPanel {
     const help=add(this.sculptBox,'p','sk-hint');
     const size=range(this.sculptBox,'Diámetro',10,400,5,n=>{workshop.sculpt.width=n/1000;this.sync();});
     const power=range(this.sculptBox,'Fuerza',1,100,1,n=>{workshop.sculpt.strength=n/100;this.sync();});
+    const powerRow=this.sculptBox.lastChild;
     const sculptKeys=add(this.sculptBox,'div','sk-shortcuts');
     for(const [key,label] of [['1 / 2','Tamaño'],['3 / 4','Fuerza'],['5','Reiniciar']]){
       const line=add(sculptKeys,'span');add(line,'kbd','',key);line.append(label);
@@ -216,6 +217,8 @@ export default class SketchPanel {
       this.status.textContent=sketch.sculptTools[s.tool][0];
       for(const b of toolButtons)pressed(b,b.dataset.sculpt===s.tool);
       help.textContent=sketch.sculptTools[s.tool][1];
+      powerRow.hidden=s.tool==='refine';
+      sculptKeys.children[1].hidden=powerRow.hidden;
       size(Math.round(s.width*1000),' mm');power(Math.round(s.strength*100),' %');
     };
     this.rubber=add(this.panel,'div','sk-rubber');

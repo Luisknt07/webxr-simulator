@@ -558,18 +558,35 @@ export default class WorkshopView{
  }
  visual(id,pose,leaseId,at){const entry=this.nodes.get(id);if(!entry||this.workshop.gesture&&this.workshop.gesture.id===id)return;entry.visualAt=at;entry.visualLeaseId=leaseId;entry.targetPosition.fromArray(pose.position);this.workshop.offsetStationPanel?.(entry.item,entry.targetPosition);entry.targetQuaternion.fromArray(pose.quaternion).normalize();}
 
- cursor(point,color='#0cc9a2'){
+ cursor(point,color='#0cc9a2',normal){
   if(!point){if(this.pointer)this.pointer.visible=false;return;}
   const w=this.workshop;
   if(!this.pointer){
    this.pointer=new THREE.Group();
-   this.tip=new THREE.Mesh(new THREE.SphereBufferGeometry(1,10,8),new THREE.MeshBasicMaterial({toneMapped:false,depthTest:false}));
+   this.tip=new THREE.Mesh(new THREE.SphereBufferGeometry(1,10,8),new THREE.MeshBasicMaterial({toneMapped:false,depthTest:false,depthWrite:false}));
    this.tip.renderOrder=999;this.pointer.add(this.tip);this.group.add(this.pointer);
    this.tip.raycast=()=>{};
   }
   this.pointer.visible=true;this.pointer.position.copy(point);
   this.tip.material.color.set(color).convertSRGBToLinear();
-  this.tip.scale.setScalar(w.meter?.active ? .007 : w.erasing ? w.tipWidth/2 :Math.min(.004,Math.max(.0015,w.width*.22)));
+  // Preview the nominal footprint in the tangent plane. The small centre
+  // never covers the entire area being erased or sculpted.
+  let ring=this.pointer.footprint;
+  if(normal&&!ring){
+   ring=this.pointer.footprint=new THREE.Group();
+   this.pointer.add(ring);
+   for(const [inner,outer,tint] of [[.945,1,0xffffff],[1,1.045,0x102935]]){
+    const band=new THREE.Mesh(new THREE.RingBufferGeometry(inner,outer,64),
+     new THREE.MeshBasicMaterial({color:tint,toneMapped:false,side:THREE.DoubleSide,transparent:true,opacity:.84,depthTest:false,depthWrite:false}));
+    band.renderOrder=998;band.raycast=()=>{};ring.add(band);
+   }
+  }
+  if(ring)ring.visible=!!normal;
+  if(normal){
+   ring.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1),normal);
+   ring.scale.setScalar(w.tipWidth/2);
+  }
+  this.tip.scale.setScalar(normal?Math.min(.0008,w.tipWidth*.15):w.meter?.active ? .007 : w.erasing ? w.tipWidth/2 :Math.min(.004,Math.max(.0015,w.width*.22)));
  }
  previewInk(stroke){
   const old=this.previewBoard;

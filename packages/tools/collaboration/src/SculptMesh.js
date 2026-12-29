@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {refinePatch} from './SculptRefine.js';
 import {refitGeometryTree} from '../../../render-three/src/GeometryAcceleration.js';
 
 const V=THREE.Vector3;
@@ -83,9 +84,24 @@ export function modelStamp(g){
 // the same asset. The scan, index order, UVs and its material stay intact.
 export default class SculptMesh {
   constructor(mesh){
-    const g=this.base=mesh.geometry,p=g.attributes.position;
+    const g=this.base=mesh.geometry;
     this.mesh=mesh;
     this.stamp=modelStamp(g);
+    this.actions=[];this.version=0;
+    this.build(g);
+    active.set(mesh,this);
+  }
+  build(g,moved,parent){
+    this.clearPrepared();
+    const p=g.attributes.position,old=this.copy;
+    if(this.rest&&this.rest!==this.base)this.rest.dispose();
+    this.rest=g;this.parentFaces=parent;
+    this.childrenByFace=new Map();
+    if(parent)for(let i=0;i<parent.length;i++){
+      const source=parent[i];
+      if(!this.childrenByFace.has(source))this.childrenByFace.set(source,[]);
+      this.childrenByFace.get(source).push(i);
+    }
     this.copy=g.clone();
     const points=this.points=[],lookup=new Map(),ids=this.ids=new Uint32Array(p.count);
     const positions=new Float32Array(p.count*3);
@@ -98,7 +114,7 @@ export default class SculptMesh {
       let id=lookup.get(key);
       if(id===undefined){
         id=points.length;lookup.set(key,id);
-        points.push({rest,position:rest.clone(),members:[],faces:[],links:new Set()});
+        points.push({id,rest,position:rest.clone(),members:[],faces:[],links:new Set()});
       }
       ids[i]=id;points[id].members.push(i);
     }
@@ -129,8 +145,24 @@ export default class SculptMesh {
       }
       this.copy.setAttribute('tangent',new THREE.BufferAttribute(this.restTangents.slice(),4).setUsage(THREE.DynamicDrawUsage));
     }
-    this.actions=[];this.changed=new Set();this.version=0;
-    active.set(mesh,this);mesh.geometry=this.copy;
+    this.changed=new Set();
+    if(moved)for(const v of points){
+      v.position.copy(moved[v.members[0]]);
+      if(!v.position.equals(v.rest))this.changed.add(v);
+    }
+    this.mesh.geometry=this.copy;
+    old?.dispose();
+  }
+  originalFace(face){return this.parentFaces?.[face]??face;}
+  localFace(source,point){
+    if(!this.parentFaces)return source;
+    const closest=new V();
+    let best=Infinity,result=-1;
+    for(const face of this.childrenByFace.get(source)||[]){
+      const d=triangle(this.rest,face).closestPointToPoint(point,closest).distanceToSquared(point);
+      if(d<best){best=d;result=face;}
+    }
+    return result;
   }
   normal(vertex){
     const result=new V(),e=new V(),f=new V();
@@ -141,7 +173,7 @@ export default class SculptMesh {
   }
   restPoint(face,point){
     const weights=triangle(this.copy,face).getBarycoord(point,new V());
-    return interpolate(triangle(this.base,face),weights);
+    return interpolate(triangle(this.rest,face),weights);
   }
   // A grab always starts from the same state. Previewing the same pointer
   // displacement ten times must not pull the mesh ten times farther.
@@ -150,12 +182,28 @@ export default class SculptMesh {
     for(const [v,p] of this.preview){v.position.copy(p);this.changed.add(v);}
     this.preview=null;
   }
+  clearPrepared(){
+    this.prepared?.patch.result.dispose();
+    this.prepared=null;
+  }
   apply(stroke,index){
+    // Reuse a validated subdivision only for this exact pending click,
+    // with no intervening history, remote operation or geometry change.
+    const prepared=this.prepared;
+    this.prepared=null;
     const {scale,tool,strength,drag,model}=stroke.sculpt;
-    const id=stroke.faces[index],face=this.faces[id];
-    if(model!==this.stamp||!face)return false;
+    const key=tool==='refine'&&JSON.stringify([stroke.strokeGroup,stroke.points[index],stroke.faces[index],stroke.width,scale,model]);
+    if(prepared){
+      if(!this.preview&&key===prepared.key&&this.version===prepared.version&&!this.changed.size){
+        const {result,moved,parent}=prepared.patch;
+        this.build(result,moved,parent);return true;
+      }
+      prepared.patch.result.dispose();
+    }
     const anchor=new V().fromArray(stroke.points[index]);
-    const rest=triangle(this.base,id);
+    const id=this.localFace(stroke.faces[index],anchor),face=this.faces[id];
+    if(model!==this.stamp||!face)return false;
+    const rest=triangle(this.rest,id);
     rest.closestPointToPoint(anchor,anchor);
     const weights=rest.getBarycoord(anchor,new V());
     const [a,b,c]=face.map(v=>v.position);
@@ -163,6 +211,13 @@ export default class SculptMesh {
     const axis=new V().subVectors(b,a).multiply(metric).cross(new V().subVectors(c,a).multiply(metric)).normalize();
     if(!axis.lengthSq())return false;
     const radius=stroke.width/2;
+    if(tool==='refine'){
+      const patch=refinePatch(this,id,center,metric,radius);
+      if(!patch)return false;
+      if(this.preview){this.prepared={key,version:this.version,patch};return true;}
+      this.build(patch.result,patch.moved,patch.parent);
+      return true;
+    }
     const grab=tool==='grab'&&grabDistances(face,center,metric,radius);
     const todo=grab?[...grab.keys()]:face.slice(),seen=new Set(todo),moves=new Map(),affected=new Set();
     // Traverse the connected patch from the actual hit face. The opposite
@@ -241,7 +296,8 @@ export default class SculptMesh {
   sync(actions){
     if(this.preview)return;
     if(this.actions.some((s,i)=>s.id!==actions[i]?.id)){
-      for(const v of this.points)if(!v.position.equals(v.rest)){v.position.copy(v.rest);this.changed.add(v);}
+      if(this.parentFaces)this.build(this.base);
+      else for(const v of this.points)if(!v.position.equals(v.rest)){v.position.copy(v.rest);this.changed.add(v);}
       this.actions=[];
     }
     for(let j=this.actions.length;j<actions.length;j++){
@@ -252,7 +308,9 @@ export default class SculptMesh {
     this.flush();
   }
   dispose(){
+    this.clearPrepared();
     if(this.mesh.geometry===this.copy)this.mesh.geometry=this.base;
+    if(this.rest!==this.base)this.rest.dispose();
     active.delete(this.mesh);this.copy.dispose();
   }
 }

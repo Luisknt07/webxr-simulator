@@ -10,7 +10,8 @@ const sculptTools={
   carve:['Tallar','Hunde el relieve siguiendo la orientación de la superficie.'],
   smooth:['Suavizar','Suaviza los cambios de forma entre vértices vecinos.'],
   grab:['Moldear','Sujeta una zona y arrastra para cambiar su silueta.'],
-  restore:['Restituir','Recupera la forma original por zonas sin borrar la pintura.']
+  restore:['Restituir','Recupera la forma original por zonas sin borrar la pintura.'],
+  refine:['Refinar','Toca una vez para subdividir la zona. Luego usa Volumen o Tallar para el detalle.']
 };
 const lines = {solid:'Continua',dash:'Guiones',dot:'Puntos',dashdot:'Trazo y punto'};
 const shapes = {free:'Libre',line:'Recta',arrow:'Flecha',rect:'Rectángulo',ellipse:'Elipse',triangle:'Triángulo',note:'Nota adhesiva'};
@@ -75,6 +76,7 @@ function validate(input,out) {
       !Number.isFinite(s.strength)||s.strength<.01||s.strength>1||
       !Array.isArray(s.scale)||s.scale.length!==3||s.scale.some(n=>!Number.isFinite(n)||n<1e-6||n>1e6)||
       !Number.isSafeInteger(s.model)||s.model<0||s.model>0xffffffff||
+      s.tool==='refine'&&out.points.length!==1||
       (s.tool==='grab'?(out.points.length!==1||!Array.isArray(s.drag)||s.drag.length!==3||
         s.drag.some(n=>!Number.isFinite(n))||Math.hypot(...s.drag)>out.width*.501):s.drag!==undefined)||
       ['paint','pressure','spread','widths','coating','finish','metalness','roughness','mirror','blend','mask','layerId'].some(k=>input[k]!==undefined))
