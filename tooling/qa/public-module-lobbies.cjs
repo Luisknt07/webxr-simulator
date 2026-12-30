@@ -141,7 +141,8 @@ async function run(){
           const c=smartTwinViewer.context,profile=c.hallModules.profile;
           const cover=c.editorRoots.hall.getObjectByName((['artes','turismo'].includes(profile.id)?'Mural · ':'Ventana · ')+profile.heading);
           const board=c.workshop.view.nodes.get('surface:board:custom-museum-board');
-          return !!cover?.material.map.image?.naturalWidth&&board?.deck?.mode==='board';
+          const chairs=c.raycontrol.states['module-portals'].colliderMesh.filter(o=>o.userData.meetingSeat!=null);
+          return !!c.lobbyMeeting&&chairs.length===4&&!!cover?.material.map.image?.naturalWidth&&board?.deck?.mode==='board';
         }),'Mural y pizarra de '+id,10000);
         console.log('Mural, pizarra y monitores · '+id);
         await cover(id);

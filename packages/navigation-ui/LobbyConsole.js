@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import spatial from '../render-three/src/SpatialPanel.cjs';
 import card from '../render-three/src/InfoMessageCard.cjs';
 
-export const reception={id:'reception',position:[-1.79,1.22,.91],yaw:.64};
+export const reception={id:'reception',position:[-4.02,1.22,1.67],yaw:1.02};
 
 // The same 480-unit type scale, welcome badge and line fitting as Hello.
 // The controls use the workshop monitor's rounded surface and full UV range.

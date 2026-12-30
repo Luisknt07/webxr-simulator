@@ -64,6 +64,38 @@ async function run(){
       assert.deepEqual(joined.portals,created.portals);
       assert.notDeepEqual(joined.position,created.position);
       await host.until(()=>host.evaluate('context.studio.room.participants.length===2'),'No se unió el participante',15000);
+      if(!museum){
+        const peerSeated='context.studio.room.participants.some(p=>p.id!==context.studio.client.user.id&&p.pose?.seated)';
+        for(const browser of [host,other])await browser.evaluate('context.studio.close()');
+        await host.evaluate('context.lobbyMeeting.sit(0)');
+        assert(await host.evaluate('!!context.lobbyMeeting.seat'));
+        await other.until(()=>other.evaluate(peerSeated),'La postura del anfitrión no se replicó',10000);
+        await other.evaluate('context.lobbyMeeting.sit(0)');
+        assert(!await other.evaluate('!!context.lobbyMeeting.seat'),'El puesto ya está ocupado');
+        await other.evaluate('context.lobbyMeeting.sit(2)');
+        await host.until(()=>host.evaluate(peerSeated),'La postura de la invitada no se replicó',10000);
+        const boardId='surface:board:custom-museum-board';
+        const sketch=async(b,guest)=>b.call(async(id,guest)=>{
+          const w=context.studio.workshop;
+          await w.send('create',{item:{kind:'stroke',boardId:id,
+            points:guest?[[.15,.2,0],[.18,.24,0],[.48,.24,0]]:[[-.64,.1,0],[-.5,.3,0],[-.25,.1,0]],
+            color:guest?'#128774':'#3765af',width:.018,brush:'marker',line:'solid',shape:'free',opacity:1}});
+        },boardId,guest);
+        const count=()=>context.studio.workshop.items.filter(i=>i.boardId==='surface:board:custom-museum-board').length;
+        await sketch(host,false);
+        await other.until(async()=>await other.call(count)===1,'Falta el trazo del anfitrión',12000);
+        await sketch(other,true);
+        await host.until(async()=>await host.call(count)===2,'Falta el trazo de la invitada',12000);
+        await host.screenshot('mesa-anfitrion');
+        await other.screenshot('mesa-invitada');
+        for(const b of [host,other])await b.evaluate('context.lobbyMeeting.turn(true)');
+        await new Promise(resolve=>setTimeout(resolve,1200));
+        await host.screenshot('mesa-equipo');
+        await other.screenshot('mesa-equipo-2');
+        await host.evaluate('context.lobbyMeeting.leave()');
+        await other.until(()=>other.evaluate('!'+peerSeated),'El puesto sigue ocupado',10000);
+        await other.evaluate('context.lobbyMeeting.leave()');
+      }
       if(moduleId==='industria'){
         await other.evaluate('context.studio.meeting.visit("medicion")');
         assert.equal(await other.evaluate('context.studio.workshop.mode'),'distance');

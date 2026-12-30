@@ -54,9 +54,34 @@ export function interior(root,profile,consoleFace,mounts,model){
     d.beginPath();d.arc(384,384,r,0,Math.PI*2);d.strokeStyle=color;d.lineWidth=size;d.stroke();
   }
   const map=new THREE.CanvasTexture(slate);map.encoding=THREE.sRGBEncoding;map.anisotropy=4;
-  const inset=new THREE.Mesh(new THREE.CircleBufferGeometry(2.52,96),new THREE.MeshBasicMaterial({map}));
-  inset.position.set(.89,.004,-.98);inset.rotation.x=-Math.PI/2;
+  const inset=new THREE.Mesh(new THREE.CircleBufferGeometry(2.35,96),new THREE.MeshBasicMaterial({map}));
+  inset.position.set(1.29,.004,-1.08);inset.rotation.x=-Math.PI/2;
   inset.name='Pavimento · estaciones';root.add(inset);
+  // One shared limestone map. The UVs follow vertical courses on all façades.
+  let limestone;
+  function stoneFinish(piece){
+    if(!limestone){
+      const c=document.createElement('canvas');c.width=c.height=512;
+      const g=c.getContext('2d'),img=g.createImageData(512,512);
+      for(let i=0;i<img.data.length;i+=4){
+        const x=(i/4)%512,y=Math.floor(i/2048);
+        const strata=y+Math.sin(x*Math.PI/256)*2;
+        const intensity=235+Math.sin(strata*Math.PI/8)*5+Math.sin(strata*Math.PI/32)*8+44*(rand()-.5)-(rand()<.024?64:0);
+        img.data.set([intensity,intensity,intensity,255],i);
+      }
+      g.putImageData(img,0,0);
+      for(let y=0;y<512;y+=32){
+        g.fillStyle='#36211344';g.fillRect(0,y,512,1);
+        for(let x=(y%64?32:0);x<512;x+=64)g.fillRect(x,y,1,32);
+      }
+      limestone=new THREE.CanvasTexture(c);limestone.encoding=THREE.sRGBEncoding;
+      limestone.wrapS=limestone.wrapT=THREE.RepeatWrapping;limestone.anisotropy=4;
+    }
+    const p=piece.geometry.attributes.position,uv=[];
+    for(let j=0;j<p.count;j++)uv.push((p.getX(j)+p.getZ(j))*3,p.getY(j)*3+.019);
+    piece.geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+    piece.material.map=limestone;
+  }
   for(const [i,mount] of mounts.entries()){
     const [x,,z,bubble]=mount;
     const r=i===1?.62:.36;
@@ -87,6 +112,7 @@ export function interior(root,profile,consoleFace,mounts,model){
       piece.geometry.computeBoundingBox();
       piece.geometry.boundingBox.getCenter(piece.position);
       piece.geometry.translate(-piece.position.x,-piece.position.y,-piece.position.z);
+      if(profile.id==='egipto')stoneFinish(piece);
       model.bind(piece,i);
     }
   }
@@ -100,29 +126,70 @@ export function interior(root,profile,consoleFace,mounts,model){
       for(let n=0;n<6;n++)block(dx+w*(.16+n*.031),y+h*.66,dz+d/2+.003,.003,h*.23,.002,base);
     }
     if(profile.id==='egipto'){
-      const stone=linear('#e4b777'),grain=linear('#ab7543'),gold=linear('#ffd478');
+      const stone=linear('#eecda2'),grain=linear('#b78660'),gold=linear('#ffd478');
       const pyramid=(x0,y,z0,r,t,h,c)=>batch(new THREE.CylinderBufferGeometry(t,r,h,4),
         x+x0,1.027+y+h/2,z+z0,c,new THREE.Euler(0,Math.PI/4,0));
       const destination=model.targets[i]?.id;
       if(destination==='egipto-piramide'){
-        for(let j=0;j<20;j++)pyramid(0,.016*j,0,.34-j*.017,.323-j*.017,.016,stone.clone().multiplyScalar(.88+rand()*.21));
-        pyramid(0,.32,0,.018,0,.024,gold);
-      }else if(destination==='egipto-abu-simbel'){
-        // A recessed gate catches a click aimed at the centre of the entrance.
-        block(0,.19,-.052,.19,.29,.025,base);
-        for(const side of [-1,1])block(.039*side,.19,-.033,.072,.28,.018,navy);
-        block(0,.027,0,.82,.054,.46,grain);
-        for(const side of [-1,1]){
-          const dx=side*.239;
-          for(let j=0;j<7;j++)block(dx,.084+j*.058,0,.318-j*.011,.058,.21-j*.012,j%2?stone:oak);
-          block(dx,.475,0,.285,.032,.17,grain);
-          block(dx,.502,0,.304,.022,.188,gold);
-          for(const s of [-1,1])block(dx+s*.065,.243,.123,.018,.36,.018,brass);
-          pyramid(side*.137,.054,.18,.044,.024,.32,stone);
-          pyramid(side*.137,.374,.18,.024,0,.052,gold);
+        // Stepped limestone courses, shadow lines and a capstone.
+        for(let j=0;j<36;j++){
+          const r=.343-j*.0095;
+          pyramid(0,.009*j,0,r,r-.003,.009,stone.clone().multiplyScalar(.91+rand()*.18));
         }
-        block(0,.328,0,.27,.082,.13,stone);
-        block(0,.379,0,.28,.024,.157,navy);
+        pyramid(0,.324,0,.013,0,.012,gold);
+        block(-.039,.058,.207,.031,.018,.009,grain);
+        block(-.039,.055,.213,.015,.014,.004,base);
+      }else if(destination==='egipto-abu-simbel'){
+        // The colossi flank the recessed central entrance. The figures are
+        // part of the same pickable, vertex-shaded mesh as the stonework.
+        const cut=linear('#8b6149'),sand=linear('#e8b98a'),sunlit=linear('#ffdaaa');
+        const form=(dx,y,dz,w,h,d,c,lean=0)=>{
+          const shape=new THREE.SphereBufferGeometry(1,12,9).scale(w,h,d);
+          batch(shape,x+dx,1.027+y,z+dz,c,new THREE.Euler(lean,0,0));
+        };
+        block(0,.026,0,.88,.052,.51,grain);
+        block(0,.058,0,.866,.017,.496,sand);
+        block(0,.239,-.14,.8,.36,.111,cut);
+        block(0,.162,-.078,.101,.195,.022,base);
+        for(const side of [-1,1]){
+          for(let j=0;j<9;j++)block(side*.23,.093+j*.047,-.062,.357-j*.006,.047,.196-j*.011,sand.clone().multiplyScalar(.88+.14*rand()));
+          block(side*.053,.15,.022,.019,.17,.05,sunlit);
+        }
+        block(0,.237,.02,.14,.022,.061,stone);
+        block(0,.35,-.027,.142,.195,.073,sand);
+        block(0,.347,.013,.063,.145,.015,cut);
+        form(0,.363,.032,.022,.055,.018,stone);
+        form(0,.422,.034,.019,.019,.009,gold);
+        block(0,.456,-.034,.78,.013,.154,cut);
+        block(0,.475,-.044,.8,.026,.156,stone);
+        for(let j=-10;j<=10;j++)form(j*.035,.501,-.015,.012,.022,.013,sand);
+        for(const dx of [-.305,-.135,.135,.305]){
+          block(dx,.098,.119,.152,.065,.206,sand);
+          block(dx,.17,.069,.134,.128,.128,grain);
+          for(const side of [-1,1]){
+            const k=dx+side*.031;
+            form(k,.216,.125,.038,.033,.082,stone);
+            form(k,.167,.177,.025,.057,.029,sand);
+            form(k,.132,.193,.027,.016,.04,sunlit);
+          }
+          if(dx===-.135){
+            form(dx,.143,.216,.065,.045,.041,stone,-.45);
+            continue;
+          }
+          form(dx,.28,.077,.065,.079,.052,sand);
+          form(dx,.319,.081,.074,.039,.05,stone);
+          for(const side of [-1,1]){
+            form(dx+side*.059,.28,.111,.016,.058,.021,sand,-.42);
+            form(dx+side*.052,.243,.145,.015,.013,.041,stone);
+            form(dx+side*.037,.368,.083,.018,.05,.035,grain);
+          }
+          form(dx,.375,.092,.042,.055,.045,sunlit);
+          form(dx,.371,.136,.008,.011,.006,sand);
+          form(dx,.413,.083,.048,.033,.052,stone);
+          block(dx,.397,.131,.077,.006,.008,grain);
+          block(dx,.329,.13,.014,.036,.017,sand);
+          for(const side of [-1,1])form(dx+.016*side,.38,.134,.011,.003,.003,cut);
+        }
       }else{
         // A recessed, painted doorway flanked by two miniature obelisks.
         block(0,.025,0,.46,.05,.37,grain);

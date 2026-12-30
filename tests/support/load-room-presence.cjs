@@ -26,7 +26,7 @@ async function acquireHuman(id){
  const materials=[];model.traverse(o=>{if(o.isMesh){o.material=o.material.clone();materials.push(o.material);}});
  return{model,release(){if(model.parent)model.parent.remove(model);materials.forEach(material=>material.dispose());asset.scene.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.skeleton&&o.skeleton.boneTexture)o.skeleton.boneTexture.dispose();});}};
 }
-const {createAvatarRig}=new Function('THREE','acquireHuman','humanChoice','XRHandMesh','HAND_JOINTS','BODY_JOINTS','createHumanAppearance','GLOVE_SURFACES',read('AvatarRig')+'\nreturn{createAvatarRig};')(T,acquireHuman,humanChoice,XRHandMesh,HAND_JOINTS,BODY_JOINTS,createHumanAppearance,GLOVE_SURFACES);
+const {createAvatarRig}=new Function('meeting','THREE','acquireHuman','humanChoice','XRHandMesh','HAND_JOINTS','BODY_JOINTS','createHumanAppearance','GLOVE_SURFACES',read('AvatarRig')+'\nreturn{createAvatarRig};')(require('../../packages/tools/collaboration/shared/meeting-seats.cjs'),T,acquireHuman,humanChoice,XRHandMesh,HAND_JOINTS,BODY_JOINTS,createHumanAppearance,GLOVE_SURFACES);
 const LocalDriverAvatar=new Function('THREE','createAvatarRig','capturePresence','GLOVE_SURFACES',read('LocalDriverAvatar')+'\nreturn LocalDriverAvatar;')(T,createAvatarRig,tracking.capturePresence,GLOVE_SURFACES);
 const {createFlightDrone}=require('../../packages/render-three/FlightDrone.js');
 const {PresenceAvatar}=new Function('THREE','document','createAvatarRig','validPose','validPresence','createFlightDrone',read('PresenceAvatar')+'\nreturn{PresenceAvatar};')(T,dom,createAvatarRig,validPose,validPresence,createFlightDrone);

@@ -1,3 +1,4 @@
+import meeting from '../shared/meeting-seats.cjs';
 import * as THREE from 'three';
 import {acquireHuman,humanChoice} from './HumanAvatarAssets.js';
 import XRHandMesh from '../../../render-three/src/XRHandMesh.js';
@@ -126,12 +127,17 @@ export function createAvatarRig(config={}){
   const joint=name=>{const row=body&&body[BODY_JOINTS.indexOf(name)];return row?relative(vector(row)):null;};
   const cab=state.seated&&state.cab,hips=joint('hips'),chest=joint('chest');
   const seatRotation=cab?new THREE.Quaternion().fromArray(cab.quaternion).normalize():null;
+  const place=state.seated&&!cab&&!body&&state.position?.isVector3?
+    meeting.seats[meeting.seatIndex({seated:true,position:state.position.toArray()})]:null;
   let bodyRotation=seatRotation?seatRotation.clone().multiply(seatedLean):yaw;
+  const seatedYaw=place?new THREE.Quaternion().setFromAxisAngle(UP,place.yaw):null;
+  if(place)bodyRotation=seatedYaw.clone().multiply(new THREE.Quaternion().setFromAxisAngle(SIDE,-.18));
   const lShoulder=joint('left-arm-upper'),rShoulder=joint('right-arm-upper');
   if(lShoulder&&rShoulder){const across=rShoulder.clone().sub(lShoulder);if(across.length()>.12&&across.length()<.9)bodyRotation=new THREE.Quaternion().setFromAxisAngle(UP,Math.atan2(-across.z,across.x));}
   if(state.mode!=='vr'&&!body&&state.movement&&Number.isFinite(state.movement.yaw)&&!state.seated){const turn=Math.atan2(Math.sin(state.movement.yaw-euler.y),Math.cos(state.movement.yaw-euler.y));bodyRotation.setFromAxisAngle(UP,euler.y+Math.max(-1,Math.min(1,turn)));}
   const pelvis=bone('Pelvis'),neck=bone('Neck');
   const seatOffset=cab?relative(vector(cab.hips)).sub(restPoint(pelvis,bodyRotation)):new THREE.Vector3();
+  if(place)seatOffset.set(0,.59-origin.y,-.024).applyQuaternion(seatedYaw).sub(restPoint(pelvis,bodyRotation));
   const unadjusted=b=>restPoint(b,bodyRotation).add(seatOffset);
   let trunkAdjustment=null,trunkHeight=0;
   const pelvisHeight=rig.rest.get(pelvis)?.position.y;
@@ -161,7 +167,7 @@ export function createAvatarRig(config={}){
   // in its seated pose when the driver looks through the first-person camera.
   if(!cab||!state.firstPerson)setWorld(h,cab?posedRest(h):state.mode==='vr'?headRest.position.clone().applyQuaternion(q):null,q.clone().multiply(headRest.quaternion));
   head.quaternion.copy(q);torso.quaternion.copy(bodyRotation);
-  const vr=state.mode==='vr';head.visible=!state.firstPerson;head.scale.setScalar(rig.renderScale);show('head',!state.firstPerson);show('torso',!!cab||mode!=='tracked');let legs=!vr;
+  const vr=state.mode==='vr';head.visible=!state.firstPerson;head.scale.setScalar(rig.renderScale);show('head',!state.firstPerson);show('torso',!!cab||mode!=='tracked');let legs=!vr||!!place;
   if(vr&&mode==='complete'&&hips){legs=true;for(const s of ['left','right'])if(!joint(s+'-upper-leg')||!joint(s+'-lower-leg')||!joint(s+'-foot-ankle'))legs=false;}
   show('legs',mode==='complete'&&legs);
   if(!vr&&mode!=='tracked')show('legs',true);
@@ -187,30 +193,34 @@ export function createAvatarRig(config={}){
   const movement=state.movement||{},stride=!vr&&!body&&!state.seated?Math.min(1,Math.max(0,movement.speed||0)/1.4):0,phase=Number.isFinite(movement.phase)?movement.phase:0,time=Number.isFinite(movement.time)?movement.time:0;
   // Locomotion is an explicitly represented animation for desktop/mobile.
   // Measured XR/body joints and wrist targets always take precedence.
-  if(!vr&&!body&&!cab)for(const s of ['left','right']){const prefix=s==='left'?'L ':'R ',cycle=phase+(s==='left'?0:Math.PI),swing=Math.sin(cycle)*.36*stride,knee=Math.max(0,-Math.sin(cycle))*.6*stride+(state.seated?1.35:0),thigh=swing+(state.seated?1.25:0);for(const [name,angle]of [['Thigh',thigh],['Calf',thigh-knee],['Foot',0]]){const b=bone(prefix+name);if(b)setWorld(b,null,new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),angle).premultiply(bodyRotation).multiply(rig.rest.get(b).quaternion));}}
+  if((!vr||place)&&!body&&!cab)for(const s of ['left','right']){const prefix=s==='left'?'L ':'R ',cycle=phase+(s==='left'?0:Math.PI),swing=Math.sin(cycle)*.36*stride,knee=Math.max(0,-Math.sin(cycle))*.6*stride+(state.seated?1.35:0),thigh=swing+(place?1.53:state.seated?1.25:0);for(const [name,angle]of [['Thigh',thigh],['Calf',thigh-knee],['Foot',0]]){const b=bone(prefix+name);if(b)setWorld(b,null,new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),angle).premultiply(bodyRotation).multiply(rig.rest.get(b).quaternion));}}
   for(const s of ['left','right']){
    const prefix=s==='left'?'L ':'R ',sign=s==='left'?-1:1,upper=bone(prefix+'UpperArm'),lower=bone(prefix+'Forearm'),wrist=bone(prefix+'Hand'),goal=state.hands&&state.hands[s];
    const shoulder=joint(s+'-arm-upper')||posedRest(upper);let elbow=joint(s+'-arm-lower'),hand=goal?relative(goal.position):cab&&!vr?relative(vector(cab[s+'Grip'])):joint(s+'-hand-wrist');
    const a=rig.rest.get(upper).position.distanceTo(rig.rest.get(lower).position)*rig.renderScale,b=rig.rest.get(lower).position.distanceTo(rig.rest.get(wrist).position)*rig.renderScale;
+   if(place&&!hand)hand=new THREE.Vector3(sign*.17,.821-origin.y,-.505).applyQuaternion(seatedYaw);
    if(!hand)hand=shoulder.clone().add(new THREE.Vector3(sign*(.035+.005*Math.sin(time*1.6)), -(a+b)*.93, -.025+Math.sin(phase+(s==='left'?Math.PI:0))*.18*stride+.008*Math.sin(time*1.6)).applyQuaternion(bodyRotation));
    const unit=hand.clone().sub(shoulder).normalize(),maximum=a+b-(cab?.002:.001);
    if(unit.lengthSq()<1e-8)unit.set(0,-1,0).applyQuaternion(bodyRotation);
-   if(cab&&goal)shoulder.addScaledVector(unit,THREE.Math.clamp(hand.distanceTo(shoulder)-maximum,0,.042));
-   const distance=hand.distanceTo(shoulder),reachable=cab?(!goal||distance<=maximum+.002):distance<1.25*(a+b);
+   if((cab||place)&&goal)shoulder.addScaledVector(unit,THREE.Math.clamp(hand.distanceTo(shoulder)-maximum,0,.042));
+   const distance=hand.distanceTo(shoulder),reachable=cab?(!goal||distance<=maximum+.002):!!place&&!goal||distance<1.25*(a+b);
    if(!elbow){
-    const bend=(cab?new THREE.Vector3(sign*.46,-1,.24):new THREE.Vector3(sign*.75,-.3,.65)).applyQuaternion(bodyRotation);
+    const bend=((cab||place)?new THREE.Vector3(sign*.46,-1,.24):new THREE.Vector3(sign*.75,-.3,.65)).applyQuaternion(bodyRotation);
     bend.addScaledVector(unit,-bend.dot(unit)).normalize();
     const minimum=cab?Math.max(.03,Math.abs(a-b)+.002):.03;
     const length=THREE.Math.clamp(distance,minimum,maximum),along=(a*a-b*b+length*length)/(2*length);
     elbow=shoulder.clone().addScaledVector(unit,along).addScaledVector(bend,Math.sqrt(Math.max(0,a*a-along*along)));
-    if(cab&&!goal)hand=shoulder.clone().addScaledVector(unit,length);
+    if((cab||place)&&!goal)hand=shoulder.clone().addScaledVector(unit,length);
    }
-   show(s+'Arm',(!!cab||mode!=='tracked')&&reachable&&(!vr||!!goal||!!body));aim(upper,lower,shoulder,elbow,bodyRotation);aim(lower,wrist,elbow,hand,bodyRotation);
+   show(s+'Arm',(!!cab||mode!=='tracked')&&reachable&&(!vr||!!place||!!goal||!!body));aim(upper,lower,shoulder,elbow,bodyRotation);aim(lower,wrist,elbow,hand,bodyRotation);
    // The native XR mesh determines the visible wrist position. Joining the
    // sleeve here avoids a gap even when the device is close to full extension.
-   if(goal||cab&&!vr)setWorld(wrist,hand,null);
+   if(place&&!goal){
+    const finger=bone(prefix+'Finger2')||bone(prefix+'Finger1');
+    if(finger)aim(wrist,finger,hand,hand.clone().add(new THREE.Vector3(-sign*.2,-.04,-1).applyQuaternion(seatedYaw)),seatedYaw);
+   }else if(goal||cab&&!vr)setWorld(wrist,hand,null);
    if(cab&&!vr&&!goal)gripWheel(s,lower,wrist,elbow,hand,cab.wheelGrips);
-   const handNode=hands[s];handNode.position.copy(hand);if(goal)handNode.quaternion.copy(goal.quaternion);show(s+'Hand',!goal&&!vr&&(!!cab||mode!=='tracked'));
+   const handNode=hands[s];handNode.position.copy(hand);if(goal)handNode.quaternion.copy(goal.quaternion);show(s+'Hand',!goal&&(!vr||!!place)&&(!!cab||mode!=='tracked'));
    let remote=rig.remoteHands[s];
    if(goal&&goal.joints&&!state.firstPerson){
     if(!remote){remote=rig.remoteHands[s]=new XRHandMesh(s);styleHand(remote);remote.networkMatrices=new Map(HAND_JOINTS.map(name=>[name,new THREE.Matrix4()]));root.add(remote.root);}

@@ -47,8 +47,8 @@ export function capturePresence(ctx,{wristOnly=false}={}){
  // r112's ArrayCamera has an authoritative XR matrixWorld. Rebuilding it from
  // local position/quaternion can overwrite the current headset measurement.
  let result;if(xr&&xr.isPresenting){const row=rowFromMatrix(camera.matrixWorld);result={position:row.slice(0,3),quaternion:row.slice(3,7)};}else result=worldPose(camera);
- result.mode=ctx.vrMode?'vr':'desktop';result.seated=!!ctx.drivingVehicle;result.locomotion=result.seated?'seated':ctx.desktopFlight?'fly':'walk';const session=xr&&xr.getSession&&xr.getSession();result.active=ctx.vrMode?!(session&&session.visibilityState&&session.visibilityState!=='visible'):!(typeof document!=='undefined'&&document.hidden);if(!result.active)return result;
- const operator=result.seated&&ctx.operatorVehicle?.operatorPose({exact:wristOnly});
+ result.mode=ctx.vrMode?'vr':'desktop';result.seated=!!(ctx.drivingVehicle||ctx.lobbyMeeting?.seat);result.locomotion=result.seated?'seated':ctx.desktopFlight?'fly':'walk';const session=xr&&xr.getSession&&xr.getSession();result.active=ctx.vrMode?!(session&&session.visibilityState&&session.visibilityState!=='visible'):!(typeof document!=='undefined'&&document.hidden);if(!result.active)return result;
+ const operator=ctx.drivingVehicle&&ctx.operatorVehicle?.operatorPose({exact:wristOnly});
  if(operator){result.position=operator.position;result.cab=operator.cab;if(!ctx.vrMode&&ctx.operatorVehicle.chase)result.quaternion=operator.quaternion;}
  if(ctx.vrMode)for(const data of ctx.raycontrol&&ctx.raycontrol.controllers||[]){
   const side=data.inputSource&&data.inputSource.handedness;if(!['left','right'].includes(side))continue;

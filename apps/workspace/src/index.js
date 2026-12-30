@@ -804,6 +804,11 @@ function updateKeyboardMovement(delta) {
     Number(Boolean(keyboardState.KeyS || keyboardState.ArrowDown)) + mobile.forward;
   const right = Number(Boolean(keyboardState.KeyD || keyboardState.ArrowRight)) -
     Number(Boolean(keyboardState.KeyA || keyboardState.ArrowLeft)) + mobile.right;
+  if(context.lobbyMeeting?.seat){
+    if(!forward&&!right&&!context.desktopFlight)return;
+    context.lobbyMeeting.leave(false);
+    return;
+  }
   if (context.desktopFlight) {
     const vertical = Number(Boolean(keyboardState.KeyQ)) - Number(Boolean(keyboardState.KeyE)) + mobile.vertical;
     const direction = camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(forward);

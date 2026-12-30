@@ -12,7 +12,8 @@ export default class WorkshopDeck {
   this.view=view;this.workshop=view.workshop;this.id=id;this.board=board;
   this.mode='board';this.buttons=[];
   const add=(action,title,x,width,row='tabs')=>{
-   const face=view.button(frame,id,'deck:'+action,title,x,row==='tabs'?.825:-.82,width);
+   const y=action==='team'?1.085:(row==='tabs'||row==='seat')?.825:-.82;
+   const face=view.button(frame,id,'deck:'+action,title,x,y,width);
    planes.push(face);this.buttons.push({face,action,title,row});
    face.visible=row==='tabs';
   };
@@ -20,6 +21,9 @@ export default class WorkshopDeck {
   add('slides','Diapositivas',-.65,.46);
   add('web','Web',-.29,.22);
   add('screen','Compartir',.027,.37);
+  add('team','Ver equipo',0,1.18,'seat');
+  add('meet','Sala grupal',.461,.46,'seat');
+  add('stand','Levantarme',.958,.484,'seat');
   add('prev','← Anterior',-.924,.54,'slides');
   add('next','Siguiente →',-.323,.62,'slides');
   add('edit','Editar',.26,.50,'slides');
@@ -90,6 +94,12 @@ export default class WorkshopDeck {
  }
  async act(action,hit){
   const {studio}=this.view,w=this.workshop,screen=this.presenter;
+  if(action==='stand')return studio.ctx.lobbyMeeting?.leave();
+  if(action==='team'){
+   if(w.mode!=='select')w.setMode('select');
+   return studio.ctx.lobbyMeeting?.turn(true);
+  }
+  if(action==='meet')return studio.ctx.lobbyMeeting?.meet?.();
   if(action==='board'){
    this.stopSlides();this.mode='board';return;
   }
@@ -165,11 +175,13 @@ export default class WorkshopDeck {
   face.userData.workshopAction=this.mode==='web'?'deck:focus':null;
   for(const b of this.buttons){
    const {face,action,row}=b;
-   face.visible=open&&(row==='tabs'||row===this.mode)&&!(vr&&action==='edit')&&
+   face.visible=open&&(row==='tabs'||row===this.mode||row==='seat'&&!!studio.ctx.lobbyMeeting?.seat)&&!(vr&&action==='edit')&&
     (action!=='stop'||(studio.room?this.presenter?.enabled:!!this.workshop.localPresentation?.targetPanelId));
    if(!face.visible)continue;
    const active=action===this.mode;
-   const title=action==='live'?(this.active?'Detener':studio.room?'Emitir a sala':'Proyectar'):
+   const title=action==='team'&&studio.room?
+    'Ver equipo  ·  '+studio.room.participants.filter(p=>p.online).length+' en sala':
+    action==='live'?(this.active?'Detener':studio.room?'Emitir a sala':'Proyectar'):
     action==='screen'&&this.presentation?.element?'Ver pantalla':b.title;
    const key=title+active;
    if(key===b.key)continue;

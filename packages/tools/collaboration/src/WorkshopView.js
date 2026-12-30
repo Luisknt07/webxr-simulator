@@ -779,7 +779,7 @@ export default class WorkshopView{
   for (const [id, entry] of this.nodes) {
    if(entry.item.surface)continue;
    if(entry.item.canvasFormat&&!this.workshop.roomId)entry.node.visible=this.workshop.mode!=='pen3d';
-   entry.bar?.setView(true, !editing);
+   entry.bar?.setView(true, !editing && !(entry.deck && studio.ctx.lobbyMeeting?.seat));
    if (entry.address) entry.address.visible = editing ? Boolean(entry.surface)
     : (!entry.bar || entry.bar.mode === 'open') && this.workshop.canSetAddress(entry.item);
    entry.deck?.tick(entry,editing);

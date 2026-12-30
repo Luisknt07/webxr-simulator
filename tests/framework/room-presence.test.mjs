@@ -3,12 +3,51 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url),T=require('three'),{PresenceAvatar,validPose,RoomMedia,RoomVisuals}=require('../support/load-room-presence.cjs');
 const pose=(x=0)=>({position:[x,1.65,0],quaternion:[0,0,0,1],left:{position:[x-.3,1.3,-.4],quaternion:[0,0,0,1]},right:{position:[x+.3,1.3,-.4],quaternion:[0,0,0,1]}});
+test('mesa de trabajo · poses sentadas, conflictos simultáneos y salida',()=>{
+ const {seats,seatIndex,occupancy}=require('../../packages/tools/collaboration/shared/meeting-seats.cjs');
+ const {capturePresence,validPresence}=require('../support/load-room-presence.cjs');
+ const camera=new T.PerspectiveCamera();
+ for(const [i,seat] of seats.entries()){
+  const ctx={camera,lobbyMeeting:{seat},operatorVehicle:{operatorPose(){throw Error('cabina ajena');}}};
+  camera.position.set(seat.x,1.26,seat.z);
+  const seated=capturePresence(ctx);
+  assert.ok(validPresence(seated));
+  assert.equal(seated.locomotion,'seated');
+  assert.equal(seatIndex(seated),i);
+  assert.equal(seatIndex({...seated,cab:{}}),-1);
+  const a={id:'a',pose:seated},b={id:'b',pose:seated};
+  assert.equal(occupancy([b,a],null,100)[i],a);
+  assert.equal(occupancy([a,b],null,100)[i],a);
+  ctx.lobbyMeeting.seat=null;
+  const standing=capturePresence(ctx);
+  assert.equal(seatIndex(standing),-1);
+  assert.equal(occupancy([a,b],new Map([['a',{at:92,pose:standing}]]),100)[i],b);
+  assert.equal(occupancy([{...a,online:false}],null,100)[i],undefined);
+ }
+});
 function fixture(){
  const people=[{id:'me',displayName:'Yo',online:true},{id:'host',displayName:'Instructor',online:true},{id:'guest',displayName:'Invitada',online:true}],messages=[],visual=[],events={DataReceived:'data',TrackSubscribed:'track',TrackUnsubscribed:'untrack',ParticipantDisconnected:'left',ActiveSpeakersChanged:'speakers',Reconnecting:'reconnecting',Reconnected:'reconnected',Disconnected:'disconnected'};
  class Room{constructor(){this.events=new Map();this.localParticipant={publishData:async(bytes,options)=>messages.push({value:JSON.parse(new TextDecoder().decode(bytes)),options}),setMicrophoneEnabled:async value=>{this.microphone=value;}};}on(event,handler){this.events.set(event,handler);}async connect(){}disconnect(){this.disconnected=true;}async startAudio(){this.audioStarted=true;}emit(event,...args){this.events.get(events[event])?.(...args);}}
  const studio={client:{user:{id:'me',displayName:'Yo'},capabilities:{roomRealtime:{enabled:true}},request:async(method,route,data)=>{if(route.endsWith('/voice')){const old=studio.room.voice;return{voice:{...old,microphones:['mute','unmute'].includes(data.action)?{...old.microphones,[data.participantId||'me']:{muted:data.action==='mute'}}:old.microphones,requests:data.action==='request'?['me']:data.action==='cancel'?[]:old.requests,revision:old.revision+1}};}return{url:'ws://127.0.0.1:7880',token:'disposable'};}},room:{id:'room',hostId:'host',role:'participant',participants:people,voice:{mode:'open',microphones:{me:{muted:true}},requests:[],revision:1}},avatars:new Map(),pose:()=>pose()},media=new RoomMedia(studio,{loadSDK:async()=>({Room,RoomEvent:events}),onVisual:value=>visual.push(value)});studio.roomMedia=media;
  return{studio,media,people,messages,visual,events,async connect(){assert(await media.connect(studio.room));},receive(value,id='guest',topic='st.pose.v1'){media.receive(new TextEncoder().encode(JSON.stringify(value)),{identity:id},topic);}};
 }
+test('mesa de trabajo · el avatar conserva ambos brazos y apoya las manos sobre la mesa',async()=>{
+ const avatar=new PresenceAvatar({displayName:'Participante',avatar:{base:'identity'}});
+ const {seats}=require('../../packages/tools/collaboration/shared/meeting-seats.cjs');
+ await avatar.rig.ready;
+ const camera=new T.PerspectiveCamera();camera.position.set(0,1.65,4);
+ for(const {x,z} of seats){
+  avatar.receive({position:[x,1.26,z],quaternion:[0,0,0,1],seated:true,mode:'desktop',locomotion:'seated'});
+  avatar.object.position.set(x,1.26,z);
+  avatar.tick(camera,.1);
+  for(const [arm,side] of [['leftArm','L'],['rightArm','R']]){
+   assert(avatar.rig.parts.get(arm).every(part=>part.visible));
+   const wrist=avatar.rig.bones.get('Bip01 '+side+' Hand').getWorldPosition(new T.Vector3());
+   assert(wrist.y>.775&&wrist.y<.87);
+  }
+ }
+ avatar.dispose();
+});
 test('default and legacy profiles load real skinned humans without a profile edit',async()=>{
  const camera=new T.PerspectiveCamera();camera.position.set(0,1.65,4);
  for(const base of ['identity','capsule','robot','explorer']){

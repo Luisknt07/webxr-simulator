@@ -675,6 +675,7 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
     retire();
   });
   function pose(index, station) {
+    ctx.lobbyMeeting?.leave();
     let [x,z,yaw] = entry[index] || [0,0,0], pitch = index ? 0 : -.10;
     if(ctx.vrMode&&inBuilding()){
       const stop=indoorTour[ctx.panoramaTour.index];x=stop.x;z=stop.z;

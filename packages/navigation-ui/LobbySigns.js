@@ -169,10 +169,10 @@ export function dressHall(root,profile,assets,face,mounts,publicView,model){
   const meet=surface('Sala grupal',texture(1152,188,g=>{
     spatial.paint(g,1152,188,{radius:27,fill:'#152638',stroke:'#93ebdb'});
     g.fillStyle=accent;g.fillRect(42,40,7,108);
-    type(g,'Punto de encuentro',82,93,54,603);
+    type(g,'Mesa de trabajo',82,93,54,603);
     spatial.round(g,733,36,378,116,25,'#a4eddb');
     type(g,'Sala grupal   →',763,93,44,315,'#102233',700);
-  }),2.65,.433,-4.97,2.91,-.85,west,.062);
+  }),2.65,.433,-4.90,2.99,-.85,west,.062);
   if(profile.id!=='artes'){
     // A single, continuous backlit photo instead of a row of instructional posters.
     surface('Revestimiento de la galería',texture(1536,640,g=>timber(g,1536,640,16)),10.24,4.12,8.10,2.06,-1.71,-west);

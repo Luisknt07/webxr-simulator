@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import bindDesktopPanelPointer from '../render-three/src/DesktopPanelPointer.cjs';
 import {caption,dressHall,jamb,portalSkin,sealRecess} from './LobbySigns.js';
 import {lobbyGallery,rearWall} from './LobbyGallery.js';
+import {lobbyMeeting} from './LobbyMeeting.js';
 import {lobbyConsole} from './LobbyConsole.js';
 import spatial from '../render-three/src/SpatialPanel.cjs';
 
@@ -22,7 +23,7 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
   hall.add(root);
   const planes=[],labels=[],restore=[],owned=[],suspended=new Set();
   const name='module-portals',keys=new Map();
-  let profile=null,enabled=false,guide,sign,hints;
+  let profile=null,enabled=false,guide,sign,hints,meeting;
   function bind(mesh,id){
     planes.push(mesh);keys.set(mesh,id);
   }
@@ -35,12 +36,19 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
     label.name='Destino · '+item.title;
     root.add(label);labels.push(label);bind(label,item.id);
   }
-  const active=()=>!!(enabled && !ctx.workshopToolActive && !ctx.publicDialogOpen && !ctx.studioMenuOpen);
-  const action=hit=>guide && hit?.object===guide.face ? guide.button(hit.uv):keys.get(hit?.object);
+  const active=()=>!!(enabled && (!meeting?.seat||meeting.team) && !ctx.workshopToolActive && !ctx.publicDialogOpen && !ctx.studioMenuOpen);
+  function action(hit){
+    const id=keys.get(hit?.object);
+    if(meeting?.team)return id==='sit'?'watch':null;
+    return guide && hit?.object===guide.face ? guide.button(hit.uv):id;
+  }
   const launch=hit=>{
     const id=action(hit);
     if(!active()||!id)return;
     if(id.startsWith('page-'))guide.select(id);
+    else if(id==='watch')meeting.turn(false);
+    else if(id==='sit')meeting.sit();
+    else if(id.startsWith('seat-'))meeting.sit(Number(id.slice(5)));
     else if(id==='meet')meet?.();
     else activate(id);
   };
@@ -60,6 +68,7 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
     (ctx.workshop||ctx.studio?.workshop)?.localPresentation?.stop();
     syncState(name,false);enabled=false;
     hints?.dispose();hints=null;
+    if(meeting){meeting.dispose();meeting=null;delete ctx.lobbyMeeting;}
     for(const undo of restore.splice(0).reverse())undo();
     planes.length=labels.length=0;keys.clear();guide=sign=null;
     const maps=new Set(owned.splice(0));
@@ -108,6 +117,7 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
     if(!next.museum){
       guide=lobbyConsole(root,next,slots);
       sign=dressHall(root,next,ctx.assets,guide.face,mounts,publicView,model);
+      meeting=ctx.lobbyMeeting=lobbyMeeting(ctx,root,bind,meet,next.accent);
       if(meet){planes.push(sign);keys.set(sign,'meet');}
       planes.push(guide.face);keys.set(guide.face,'guide');
     }
@@ -192,13 +202,14 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
       }
     }
     syncState(name,enabled);
-    hints?.update(visible && inHall && !ctx.watchingMonitor && !ctx.voicePanelOpen && !ctx.drivingVehicle);
+    meeting?.tick(inHall);
+    hints?.update(!meeting?.seat && visible && inHall && !ctx.watchingMonitor && !ctx.voicePanelOpen && !ctx.drivingVehicle);
     if(!profile||!sign)return;
     for(const ball of balls)if(ball)ball.visible=enabled && keys.has(ball);
     if(inHall){
       (ctx.vrMode&&ctx.renderer.xr?.isPresenting?ctx.renderer.xr.getCamera(ctx.camera):ctx.camera).getWorldPosition(camera);
-      sign.material.opacity=THREE.Math.clamp((5.8-camera.distanceTo(sign.position))/1.3,0,1);
-      sign.visible=sign.material.opacity>.01;
+      sign.material.opacity=THREE.Math.clamp((8.6-camera.distanceTo(sign.position))/1.4,0,1);
+      sign.visible=!meeting?.seat && sign.material.opacity>.01;
     }
     for(const label of labels){
       label.visible=enabled;

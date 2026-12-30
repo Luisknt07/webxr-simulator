@@ -7,6 +7,49 @@ import {createWelcomeNavigation} from '../../apps/public-viewer/WelcomeNavigatio
 import {PUBLIC_SCENE_IDS} from '../../apps/public-viewer/GalleryData.mjs';
 import {openArtActivity} from '../../packages/tools/collaboration/src/WorkshopActivity.js';
 
+test('la mesa en XR conserva el seguimiento de la cabeza y restaura el montaje de la pizarra',async t=>{
+  const {lobbyMeeting}=await import('../../packages/navigation-ui/LobbyMeeting.js');
+  const T=await import('three');
+  const old=globalThis.document;
+  t.after(()=>{if(old)globalThis.document=old;else delete globalThis.document;});
+  const paint={
+    fillRect(){},strokeRect(){},fillText(){},save(){},restore(){},translate(){},scale(){},
+    createRadialGradient:()=>({addColorStop(){}}),putImageData(){},
+    createImageData:(w,h)=>({data:new Uint8ClampedArray(4*w*h)})
+  };
+  globalThis.document={createElement:()=>({getContext:()=>paint})};
+  const rig=new T.Group(),head=new T.PerspectiveCamera(),node=new T.Group(),frame=new T.Group();
+  rig.position.set(1.7,.02,1.1);rig.rotation.y=.7;rig.add(head);
+  head.position.set(.35,1.59,-.19);head.rotation.set(-.08,-.9,.14,'YXZ');
+  const start=rig.position.clone(),facing=rig.quaternion.clone(),tracked=head.quaternion.clone();
+  node.position.set(-4,1.53,-5.6);node.rotation.y=Math.PI/2;node.scale.setScalar(1.1);
+  frame.position.x=.31;node.add(frame);node.updateWorldMatrix(true,true);
+  const before=frame.matrixWorld.clone(),nodes=new Map(),studio={editor:{active:false},client:{},message(){}};
+  const view={nodes,studio};
+  nodes.set('surface:board:custom-museum-board',{node,frame,bar:{mode:'open',setMode(mode){this.mode=mode;}},deck:{view}});
+  const screen={frame:{visible:true}};
+  nodes.set('surface:browser:custom-museum-presentation',screen);
+  const ctx={cameraRig:rig,camera:new T.PerspectiveCamera(),vrMode:true,
+    renderer:{xr:{isPresenting:true,getCamera(){head.updateWorldMatrix(true,false);return head;}}},
+    workshop:{view,studio,mode:'select'}};
+  const meeting=lobbyMeeting(ctx,new T.Group(),()=>{},()=>{},'#eeaa44');
+  for(let i=0;i<4;i++){
+    meeting.sit(i);
+    const {x,z}=meeting.seat;
+    assert(!screen.frame.visible);
+    for(const team of [false,true,false]){
+      meeting.turn(team);meeting.tick(true);
+      const eye=head.getWorldPosition(new T.Vector3());
+      assert(eye.distanceTo(new T.Vector3(x,1.26,z))<1e-6);
+      assert(head.quaternion.equals(tracked));
+      assert(frame.getWorldPosition(new T.Vector3()).distanceTo(new T.Vector3(-4.79,1.82,-.85))<1e-6);
+    }
+    meeting.leave();
+    assert(screen.frame.visible&&frame.matrixAutoUpdate&&frame.matrixWorld.equals(before));
+    assert(rig.position.equals(start)&&rig.quaternion.equals(facing));
+  }
+});
+
 test('the portable Arts project and the public room use the same exercises',async()=>{
   const run=await runSectorExample('artes');
   assert.deepEqual(run.result,lobbyFor('artes').activities);

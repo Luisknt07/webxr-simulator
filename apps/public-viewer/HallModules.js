@@ -39,7 +39,11 @@ export function mountHallModules(browser,options){
   nav.append(menu);document.body.append(nav);
   function expand(open){
     menu.hidden=!open;toggle.setAttribute('aria-expanded',String(open));
-    if(open){ctx.input.reset();ctx.desktopLook.unlock();}
+    if(open){
+      const desk=menu.querySelector('[data-guide="table"]');
+      if(desk)desk.textContent=ctx.lobbyMeeting?.seat?'Levantarme':'Mesa de trabajo';
+      ctx.input.reset();ctx.desktopLook.unlock();
+    }
   }
   expand(false);
   document.addEventListener('pointerdown',event=>{if(!menu.hidden&&!nav.contains(event.target))expand(false);},{signal,capture:true});
@@ -132,7 +136,10 @@ export function mountHallModules(browser,options){
         if(ctx.publicCaptureSession?.current?.capture.getState().recording)return notice('Detén la grabación antes de salir.');
         window.location.hash='#proyectos/'+profile.id;
       }).dataset.projects=profile.id;
-      if(!empty&&!museum)button(menu,'Guía de estaciones',guide).dataset.guide='reception';
+      if(!empty&&!museum){
+        button(menu,'Guía de estaciones',guide).dataset.guide='reception';
+        button(menu,'Mesa de trabajo',table).dataset.guide='table';
+      }
       const tool=profile.id==='turismo'?'scanner':profile.id==='industria'?'game':null;
       if(!local && !museum && !egypt() && tool && ctx.openModuleTool && (tool!=='game'||canVisit(project,'game'))){
         const link=button(menu,tool==='scanner'?'Escáner 3D':'Modo juego',()=>{
@@ -263,6 +270,15 @@ export function mountHallModules(browser,options){
       }
     });
   }
+  function table(){
+    expand(false);
+    if(ctx.lobbyMeeting?.seat)return ctx.lobbyMeeting.leave();
+    if(!ctx.room&&!activity&&!ctx.workshopToolActive)return ctx.lobbyMeeting?.sit();
+    return run(async()=>{
+      reset();await go(0);
+      ctx.lobbyMeeting?.sit();
+    });
+  }
   function guide(){
     return run(async()=>{
       reset();
@@ -301,13 +317,15 @@ export function mountHallModules(browser,options){
     label(mesh){
       const id=portals.destination(mesh);
       if(id==='guide')return 'Guía de estaciones';
+      if(id==='sit'||id?.startsWith('seat-'))return ctx.lobbyMeeting?.team?'Ver pantalla':'Sentarme a la mesa';
       return id==='meet'?'Sala grupal':entries().find(row=>row.id===id)?.title||'Entrar';
     },
     home(){activity=null;controls.endFocus();},
     xrRows(){
       if(museum)return museum.xrRows();
+      if(ctx.lobbyMeeting?.seat)return [['table','Levantarme',table],['meet','Sala grupal',options.openRooms]];
       if(profile && (ctx.room||activity||ctx.workshopToolActive))return [['lobby','Volver a '+profile.title,()=>select(profile.id)]];
-      return [...(profile&&!empty?[['reception','Guía de estaciones',guide]]:[]),
+      return [...(profile&&!empty?[['reception','Guía de estaciones',guide],['table','Mesa de trabajo',table]]:[]),
         ...entries().filter(item=>!item.screenOnly).map(item=>['activity-'+item.id,item.title,()=>visit(item.id)]),
         ...profiles().filter(p=>p!==profile).map(p=>['module-'+p.id,p.name,()=>select(p.id)]),
         ...(!local && profile && profiles().some(row=>row.id==='turismo')?[['module-hall','Sala principal',()=>select()]]:[])];

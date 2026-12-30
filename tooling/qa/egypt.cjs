@@ -286,6 +286,54 @@ async function checkGallery({b,wait,inside,control,click,size}){
     console.log('Pizarra',key,point.map(Math.round));
     await click(point);
   }
+  const seated='smartTwinViewer.context.lobbyMeeting.seat';
+  const tablet=async()=>click(await b.call(()=>{
+    const c=smartTwinViewer.context;
+    const face=c.editorRoots.hall.getObjectByName('Mesa de trabajo');
+    const q=face.getWorldPosition(c.camera.position.clone()).project(c.camera);
+    return [(q.x+1)*innerWidth/2,(1-q.y)*innerHeight/2];
+  }));
+  await pose(-1.25,2.92,.45,'equipo',-.225);
+  await pose(.16,.23,1.18,'mesa-frontal',-.16);
+  await pose(-3.02,2.35,0,null,-.38);
+  await click(await b.call(()=>{
+    const c=smartTwinViewer.context,m=c.editorRoots.hall.getObjectByName('Asiento 1');
+    m.geometry.computeBoundingBox();
+    const q=m.localToWorld(m.geometry.boundingBox.getCenter(c.camera.position.clone())).project(c.camera);
+    return [(q.x+1)*innerWidth/2,(1-q.y)*innerHeight/2];
+  }));
+  await wait('!!'+seated,3000);
+  await delay(450);
+  await b.screenshot('egipto-reunion');
+  await pressDeck('team');
+  await wait('!!smartTwinViewer.context.lobbyMeeting.team',3000);
+  await delay(350);
+  await tablet();
+  await wait('!smartTwinViewer.context.lobbyMeeting.team',3000);
+  await pressDeck('slides');
+  await wait(deck+'.mode==="slides"',3000);
+  await pressDeck('board');
+  await wait(deck+'.mode==="board"',3000);
+  await pressDeck('stand');
+  await wait('!'+seated);
+  assert.equal(await b.evaluate('smartTwinViewer.context.camera.position.y'),1.65);
+  for(const index of [1,2,3]){
+    await b.call(i=>smartTwinViewer.context.lobbyMeeting.sit(i),index);
+    await wait('!!'+seated);
+    await delay(300);
+    if(index===3)await b.screenshot('egipto-reunion-lateral');
+    await pressDeck('stand');
+    await wait('!'+seated,3000);
+  }
+  await pose(-1.25,2.92,.45,null,-.225);
+  await tablet();await wait('!!'+seated,3000);
+  await size(true);
+  await b.screenshot('egipto-mesa-movil');
+  await pressDeck('stand');
+  await wait('!'+seated,3000);
+  await size(false);
+  if(process.argv.includes('--meeting'))return;
+  await pose(-.70,-5.60,Math.PI/2,null);
   await pressDeck('slides');
   await wait(deck+'.mode==="slides"',3000);
   await pressDeck('edit');
@@ -327,10 +375,15 @@ async function checkGallery({b,wait,inside,control,click,size}){
       draw();return stream;
     }});
   });
+  await b.evaluate('smartTwinViewer.context.lobbyMeeting.sit(3)');
+  await wait('!!'+seated);
+  await delay(300);
   await pressDeck('screen');
   await wait(deck+'.mode==="screen"&&'+deck+'.face.material.map?.isVideoTexture',4000);
   await pressDeck('stop');
   await wait(deck+'.board.visible&&!smartTwinViewer.context.workshop.localPresentation?.element',3000);
+  await pressDeck('stand');
+  await wait('!'+seated,3000);
   await b.evaluate('delete navigator.mediaDevices.getDisplayMedia');
   await b.evaluate(deck+'.reset()');
   await pressDeck('slides');
