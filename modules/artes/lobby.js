@@ -8,7 +8,7 @@ export default {
     ["Color y contraste","Compara el primer plano y el fondo. Prueba a reducir el contraste de las formas lejanas."]
   ],
   stations:['retrato','angel','paisaje'],
-  welcome:'Las esferas abren los estudios de Retrato y Paisaje. Cruza la puerta azul para pintar la escultura de El Ángel.',
+  welcome:'Las esferas abren los estudios de Retrato y Paisaje. Elige la maqueta o el portal de El Ángel para pintar la escultura.',
   guide:{
     retrato:'Activa las guías del lienzo. Con el lápiz, encaja primero el óvalo y los ejes del rostro. Afina la punta para los ojos.',
     angel:'Pinta con óleo en modo Superficie. Prueba una pincelada sobre un pliegue y rodea la escultura para estudiar el relieve.',

@@ -10,7 +10,8 @@ const {PUBLIC_DEMO_IDS:mainDemos,PUBLIC_DEMO}=require('../../projects/smarttwin/
 const studies=require('../../modules/logistica-industrial/projects/public-studies.cjs');
 const PUBLIC_DEMO_IDS=[...mainDemos,...studies];
 const SCENE=PUBLIC_DEMO_IDS[0],FILES=['index.html','viewer.js','demo-scene.js','industrial-area-light-data.js','viewer.css','welcome.css','config.js','cover.jpg','covers/artes.jpg','covers/agropecuaria.jpg','covers/alimentos.jpg','covers/educacion.jpg','covers/turismo.jpg','projects/smarttwin/scenes/catalog.json'];
-FILES.push('modules/turismo/projects/egipto/portada.jpg');
+const egypt=require('../../modules/turismo/projects/egipto/catalog.mjs');
+FILES.push(egypt.cover,...egypt.visits.map(v=>v.preview));
 for(const stop of require('../../packages/museography/catalog.mjs').stops)FILES.push('covers/museo-'+stop.slug+'.webp');
 for(const id of PUBLIC_DEMO_IDS)FILES.push(`projects/smarttwin/previews/${id}.png`,`projects/smarttwin/scenes/${id}.json`);
 FILES.push(...require('../build/scan-depth-assets.cjs'));

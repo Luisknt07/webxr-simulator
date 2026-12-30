@@ -4,6 +4,7 @@ import {floatingGuide} from './FloatingGuide.js';
 import * as THREE from 'three';
 import bindDesktopPanelPointer from '../render-three/src/DesktopPanelPointer.cjs';
 import {caption,dressHall,jamb,portalSkin,sealRecess} from './LobbySigns.js';
+import {lobbyGallery,rearWall} from './LobbyGallery.js';
 import {lobbyConsole} from './LobbyConsole.js';
 import spatial from '../render-three/src/SpatialPanel.cjs';
 
@@ -22,6 +23,18 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
   const planes=[],labels=[],restore=[],owned=[],suspended=new Set();
   const name='module-portals',keys=new Map();
   let profile=null,enabled=false,guide,sign,hints;
+  function bind(mesh,id){
+    planes.push(mesh);keys.set(mesh,id);
+  }
+  function addLabel(item,i,mount){
+    const [x,,z]=mount;
+    const index=profile.gallery?profile.gallery.order.indexOf(item.id):i;
+    const label=new THREE.Mesh(spatial.geometry(.775,.179,.038),
+      spatial.material(caption(item.title,index,profile.accent),{depthWrite:true,alphaTest:.1}));
+    label.userData.mount={x,z,r:i===1?.68:.42};
+    label.name='Destino · '+item.title;
+    root.add(label);labels.push(label);bind(label,item.id);
+  }
   const active=()=>!!(enabled && !ctx.workshopToolActive && !ctx.publicDialogOpen && !ctx.studioMenuOpen);
   const action=hit=>guide && hit?.object===guide.face ? guide.button(hit.uv):keys.get(hit?.object);
   const launch=hit=>{
@@ -64,12 +77,14 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
       return;
     }
     ctx.editorXylophone?.releaseHeld();
+    const mural=!empty && next.id==='artes' && ctx.hallModules?.allows?.('mural')!==false;
     for(const obj of objects){
       if(next.museum && (obj.name==='paintings'||next.instruments&&obj.name.startsWith('xylo')))continue;
-      if(!empty && next.id==='artes' && (obj.name==='paintings'||obj.name==='graffiti' && ctx.hallModules?.allows?.('mural')!==false))continue;
+      if(!empty && next.id==='artes' && (obj.name==='paintings'||obj.name==='graffiti' && mural))continue;
       const before=obj.visible;obj.visible=false;restore.push(()=>obj.visible=before);
     }
     if(empty){
+      rearWall(root);
       for(const node of [...balls,...doors]){
         if(!node)continue;
         const before=node.visible;
@@ -80,11 +95,19 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
     }
     const layout=portalLayout(slots,extra);
     const mounts=[[-.513,1.48,-.97],[1.697,1.48,-2.58],[2.107,1.48,.291]].map((point,i)=>[...point,!!layout.bubbles[i]]);
+    const targets=next.models||slots.map((slot,i)=>!layout.bubbles[i] &&
+      (layout.doors[i]===slot || ['board','measure','web'].includes(slot?.tool)) ? slot : undefined);
+    const model={targets,bind(mesh,i){
+      const item=targets[i];
+      mesh.name='Maqueta · '+item.title;
+      mesh.userData.exhibitId=item.id;
+      bind(mesh,item.id);addLabel(item,i,mounts[i]);
+    }};
     const defaults=slots.every((item,i)=>item?.id===next.stations[i]);
     const welcome=defaults?next.welcome:'Consulta el atril para conocer las actividades disponibles. Acércate a cada estación para leer su explicación.';
     if(!next.museum){
       guide=lobbyConsole(root,next,slots);
-      sign=dressHall(root,next,ctx.assets,guide.face,mounts,publicView);
+      sign=dressHall(root,next,ctx.assets,guide.face,mounts,publicView,model);
       if(meet){planes.push(sign);keys.set(sign,'meet');}
       planes.push(guide.face);keys.set(guide.face,'guide');
     }
@@ -99,7 +122,8 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
         delete ball.userData.destination;
       });
     }
-    const cards=stationCards(ctx,next,slots,mounts,activate,meet,welcome);
+    const photo=lobbyGallery(root,next,publicView,bind,!mural,meet);
+    const cards=stationCards(ctx,next,slots,mounts,activate,meet,welcome,targets);
     const destination=item=>({title:item.title,text:item.guide||next.guide[item.id],
       label:item.tool==='museum'?'Visitar sala':'Entrar',run:()=>activate(item.id)});
     let veneer;
@@ -113,10 +137,14 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
         restore.push(()=>door.visible=before);
         return;
       }
-      const badge=jamb(root,i,item.title,next.accent);
-      planes.push(door,badge);keys.set(door,item.id);keys.set(badge,item.id);
-      cards.push({...destination(item),range:3.6,
-        position:[[-3.03,2.16,-6.84],[-5.3,1.98,4.6],[4.41,1.98,6.36]][i]});
+      const hasPhoto=photo(item,i);
+      const badge=jamb(root,i,item.title,next.accent,hasPhoto);
+      bind(door,item.id);bind(badge,item.id);
+      // The Egyptian models already carry the same guide. Elsewhere keep
+      // instructions accessible above the lintel, clear of the photo.
+      if(!next.models)cards.push({...destination(item),range:3.6,folded:!!hasPhoto,
+        position:hasPhoto?[[-1.86,2.97,-6.94],[-5.36,2.92,2.92],[4.55,2.97,6.4]][i]:
+          [[-3.03,2.16,-6.84],[-5.3,1.98,4.6],[4.41,1.98,6.36]][i]});
     });
     layout.bubbles.forEach((item,i)=>{
       const ball=balls[[1,2,0][i]];
@@ -128,11 +156,7 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
       ball.name='Portal · '+item.title;
       ball.userData.destination=item.id;ball.position.set(x,y,z);ball.userData.floatY=y;
       ball.scale.setScalar(1.98);planes.push(ball);keys.set(ball,item.id);
-      const label=new THREE.Mesh(spatial.geometry(.775,.179,.038),
-        spatial.material(caption(item.title,i,next.accent),{depthWrite:true,alphaTest:.1}));
-      label.userData.mount={x,z,r:i===1?.68:.42};
-      label.name='Destino · '+item.title;
-      root.add(label);labels.push(label);planes.push(label);keys.set(label,item.id);
+      addLabel(item,i,mounts[i]);
     });
     hints=floatingGuide(ctx,root,cards);
   }

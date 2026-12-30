@@ -53,9 +53,10 @@ function monitorCards(ctx,meet,profile,slots=[]){
   ];
 }
 
-export function stationCards(ctx,profile,slots,mounts,activate,meet,welcome){
+export function stationCards(ctx,profile,slots,mounts,activate,meet,welcome,targets){
   const cards=monitorCards(ctx,meet,profile,slots);
-  cards.push({title:profile.heading,text:profile.museum?profile.welcome:welcome,messageType:'welcome',
+  // Photographic galleries put their welcome on the lectern, off the sightline.
+  if(!profile.models)cards.push({title:profile.heading,text:profile.museum?profile.welcome:welcome,messageType:'welcome',
     position:[2.19,1.43,2.25],portrait:[.66,1.03,3.31],range:4.12,
     label:profile.museum?'Ver ficha':'Sala grupal',run:profile.inspect||meet});
   const board=slots.find(item=>item?.tool==='board');
@@ -67,13 +68,14 @@ export function stationCards(ctx,profile,slots,mounts,activate,meet,welcome){
     range:2.45,label:'Medir',run:()=>activate(measure.id),enabled:()=>!!workshop(ctx)?.meterEnabled});
   if(profile.museum)return cards;
   mounts.forEach(([x,,z,bubble],i)=>{
-    if(bubble || !profile.exhibits?.[i])return;
-    const [title,text]=profile.exhibits[i];
-    const slot=slots[i];
-    const local=slot && ['board','measure','web'].includes(slot.tool);
-    const label=local?{board:'Dibujar',measure:'Medir',web:'Usar monitor'}[slot.tool]:'';
-    const run=local?()=>activate(slot.id):undefined;
-    cards.push({title,text,position:[x,2.16,z],range:3.15,width:1,label,run});
+    if(bubble)return;
+    const slot=targets[i];
+    const exhibit=profile.exhibits?.[i] || (slot && [slot.title,slot.guide]);
+    if(!exhibit)return;
+    const [title,text]=exhibit;
+    const label=slot?({board:'Dibujar',measure:'Medir',web:'Usar monitor'}[slot.tool]||'Entrar'):'';
+    const run=slot?()=>activate(slot.id):undefined;
+    cards.push({title,text,position:[x,2.16,z],range:3.15,width:1,label,run,folded:!!profile.models});
   });
   return cards;
 }

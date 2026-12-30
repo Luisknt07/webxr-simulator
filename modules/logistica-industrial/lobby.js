@@ -7,7 +7,7 @@ export default {
         ['Transportador','Los rodillos mueven las cajas hacia la clasificación. Compara la anchura de la banda con la base del embalaje.']
       ],
   stations:['bodega','medicion','web'],
-  welcome:'Explora la mesa y el monitor. Para seguir la carga desde la recepción hasta el despacho, entra por la puerta azul de Bodega Industrial.',
+  welcome:'Explora la mesa y el monitor. Para seguir la carga desde la recepción hasta el despacho, elige la maqueta o el portal de Bodega Industrial.',
   guide:{
     bodega:'En Recepción, elige un embalaje y autoriza la entrada. Sigue la carga por la banda y revisa el despacho en el monitor.',
     medicion:'Marca dos extremos del embalaje con el metro. Compara el ancho y el largo antes de elegir dónde guardarlo.',

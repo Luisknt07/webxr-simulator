@@ -3,7 +3,7 @@ import spatial from '../render-three/src/SpatialPanel.cjs';
 import {interior} from './LobbyInterior.js';
 
 // All maps except the catalogue photos belong to this visit.
-function texture(w,h,paint){
+export function texture(w,h,paint){
   const image=document.createElement('canvas');
   image.width=w;image.height=h;
   const g=image.getContext('2d');
@@ -13,12 +13,12 @@ function texture(w,h,paint){
   return map;
 }
 
-function type(g,text,x,y,size,max,color='#fff',weight=600){
+export function type(g,text,x,y,size,max,color='#fff',weight=600){
   g.font=weight+' '+size+'px "Segoe UI",Arial,sans-serif';
   g.textBaseline='middle';g.fillStyle=color;g.fillText(text,x,y,max);
 }
 
-function timber(g,w,h,pitch){
+export function timber(g,w,h,pitch){
   // A veneer with saw cuts, variation in the grain and pools of cove light.
   let seed=374;
   const rand=()=>((seed=seed*16807%2147483647)/2147483647);
@@ -80,7 +80,7 @@ function signature(profile){
   });
 }
 
-export function dressHall(root,profile,assets,face,mounts,publicView){
+export function dressHall(root,profile,assets,face,mounts,publicView,model){
   const {accent}=profile;
   function surface(name,map,w,h,x,y,z,yaw=0,r=0){
     const mesh=new THREE.Mesh(r?spatial.geometry(w,h,r):new THREE.PlaneBufferGeometry(w,h),
@@ -103,6 +103,8 @@ export function dressHall(root,profile,assets,face,mounts,publicView){
   if(profile.id!=='artes'){
     // A single, continuous backlit photo instead of a row of instructional posters.
     surface('Revestimiento de la galería',texture(1536,640,g=>timber(g,1536,640,16)),10.24,4.12,8.10,2.06,-1.71,-west);
+  }
+  if(profile.id!=='artes' && !profile.gallery?.side.length){
     surface('Marco de luz',texture(512,192,g=>{
       g.fillStyle='#302a25';g.fillRect(0,0,512,192);
       g.fillStyle='#ffe4b8';g.fillRect(2,2,508,188);
@@ -123,7 +125,7 @@ export function dressHall(root,profile,assets,face,mounts,publicView){
       seam.position.set(8.024,1.94,z);root.add(seam);
     }
   }
-  interior(root,profile,face,mounts);
+  interior(root,profile,face,mounts,model);
   return meet;
 }
 
@@ -141,12 +143,17 @@ export function sealRecess(root,index,veneer){
 
 // The old speaker, angel and cliff badges are faces of the baked shell.
 // Replace those badges at their exact locations instead of adding headers.
-export function jamb(root,index,title,accent){
+export function jamb(root,index,title,accent,hasPhoto){
   const positions=[[-2.648,1.355,-7.189,0],[-5.64,1.295,3.707,Math.PI/2],[5.342,1.355,6.654,Math.PI]];
   const [x,y,z,yaw]=positions[index];
   const map=texture(480,348,g=>{
     spatial.paint(g,480,348,{radius:30,fill:'#172435'});
     g.textAlign='center';
+    if(hasPhoto){
+      g.strokeStyle=accent;g.lineWidth=21;g.lineCap='round';g.lineJoin='round';
+      g.stroke(new Path2D('M139 130V71H288V277H139V220M74 174H211M173 136L211 174 173 212'));
+      return;
+    }
     type(g,'0'+(index+1),240,108,122,410,accent);
     if(title==='Bodega Industrial'){
       type(g,'Bodega',240,203,62,415);
@@ -162,8 +169,10 @@ export function jamb(root,index,title,accent){
 export function caption(title,index,accent){
   return texture(640,148,g=>{
     spatial.paint(g,640,148,{radius:32,fill:'#15222f',stroke:'#b3bdc9'});
-    type(g,'0'+(index+1),34,71,58,85,accent);
-    type(g,title,148,70,68,456);
+    type(g,String(index+1).padStart(2,'0'),21,71,54,73,accent);
+    type(g,title,110,70,62,401);
+    spatial.round(g,534,31,84,84,42,accent);
+    type(g,'→',545,67,67,61,'#102532',700);
   });
 }
 

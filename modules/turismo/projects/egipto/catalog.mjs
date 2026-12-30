@@ -1,5 +1,7 @@
 // Curated public viewers. Only the stable level IDs enter the editable catalogue.
 // The host delivers each tour and its attribution. No model files are mirrored.
+// src records the public thumbnail's provenance. Serve a local preview for
+// WebGL, where a cross-origin image cannot always be uploaded as a texture.
 export const source='https://generacionestudiantil.com/2026/11/25/egipto-ofrece-recorridos-gratuitos-para-conocer-sus-antiguas-tumbas-sin-salir-de-casa/';
 export const cover='modules/turismo/projects/egipto/portada.jpg';
 const guided='https://mused.com/es/guided/';
@@ -31,12 +33,12 @@ export const visits=Object.freeze([
   tour('muhammad-ali','Mezquita de Muhammad Ali','El Cairo · Mezquita de Alabastro','Mira hacia las cúpulas y sigue visualmente los arcos hasta sus apoyos.','CqL3QB3dh7N',true),
   tour('alfath','Mezquita de Al Fath','Arquitectura religiosa','Gira la vista hacia el techo e identifica un patrón geométrico que se repita en la decoración.','qhjXLPRDvRw',true),
   tour('gayer-anderson','Museo Gayer-Anderson','El Cairo · Casa museo','Recorre las habitaciones y compara las celosías, la iluminación y los objetos de uso cotidiano.','LCyv1zFUxiq',true)
-].map(item=>Object.freeze({...item,tool:'egypt'})));
+].map(item=>Object.freeze({...item,tool:'egypt',preview:'modules/turismo/projects/egipto/visitas/'+item.id.slice(7)+'.jpg'})));
 
 export function egyptProject(){
   return {id:'egipto',title:'Egipto monumental',detail:'Pirámides, tumbas, templos y museos',src:cover,template:false,
     levels:[{id:'lobby',title:'Recepción de Egipto',detail:'Sala de encuentro y acceso a las visitas',src:cover},
-      ...visits.map(activity=>({id:activity.id,title:activity.title,detail:activity.detail,src:activity.src,activity}))]};
+      ...visits.map(activity=>({id:activity.id,title:activity.title,detail:activity.detail,src:activity.preview,activity}))]};
 }
 
 // Keep the order chosen by the administrator. Never use an URL from a saved level.
@@ -45,16 +47,22 @@ export function accessibleVisits(project,allowed){
 }
 
 export function egyptHall(items){
+  // The three existing doorways, the gallery and the miniatures all resolve
+  // against the same filtered list as the visit selector.
   const featured=['egipto-piramide','egipto-menna','egipto-abu-simbel'];
   const ordered=[...new Set([...featured.map(id=>items.find(v=>v.id===id)).filter(Boolean),...items])];
   const slots=Array.from({length:3},(_,i)=>ordered[i]);
+  const tombs=['egipto-meresanj','egipto-wahty','egipto-mehu','egipto-hermanos'];
+  const more=ordered.slice(3);
+  const rear=[...more.filter(v=>tombs.includes(v.id)),...more.filter(v=>!tombs.includes(v.id))].slice(0,4);
+  const side=more.filter(v=>!rear.includes(v));
   const profile={id:'egipto',heading:'Egipto monumental',subtitle:'Del valle del Nilo a las salas de El Cairo',
     accent:'#ffc36b',mural:cover,stations:slots.map(s=>s?.id),guide:{},
-    welcome:items.length?'Cruza una puerta azul para iniciar una visita. Abre Visitas para elegir cualquier destino del proyecto.':'Abre Niveles del proyecto para consultar las misiones y los accesos.',
-    exhibits:[
-      ['Pirámide','Rodea la maqueta y compara la inclinación de las caras con la forma de la base.'],
-      ['Fachada de un templo','Observa la entrada entre las dos torres. Busca una disposición semejante en las visitas.'],
-      ['Obelisco','Compara esta pieza de cuatro caras con la pirámide. ¿Qué forma tiene su remate?']
-    ]};
+    gallery:{rear,side,order:items.map(v=>v.id),
+      rearTitle:rear.every(v=>tombs.includes(v.id))?'Tumbas de Egipto':'Más visitas',
+      sideTitle:'Arte y arquitectura'},
+    models:[slots[0],slots[2],slots[1]],
+    welcome:!items.length?'Abre Visitas para consultar las misiones y los accesos.':
+      'Elige una maqueta o un portal con foto para entrar.'+(rear.length?' Gira para ver los destinos de la pared trasera.':'')};
   return {profile,slots};
 }

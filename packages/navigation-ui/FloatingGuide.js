@@ -21,7 +21,7 @@ export function floatingGuide(ctx,root,entries){
     mesh.userData.editorNonCollidable=mesh.userData.editorRuntimeHelper=true;
     mesh.visible=false;mesh.position.fromArray(entry.position);
     root.add(mesh);
-    return {mesh,entry,range:entry.range||3.4,folded:false,large:false};
+    return {mesh,entry,range:entry.range||3.4,folded:!!entry.folded,large:false};
   });
   let current,painted;
   const actions=[],planes=[],ray=ctx.raycontrol,key='floating-guide-'+(++serial);

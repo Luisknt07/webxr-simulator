@@ -112,6 +112,14 @@ export function mountHallModules(browser,options){
     else if(egypt()){
       const hall=egyptHall(visits());
       portals.set(hall.profile,hall.slots);
+    }else if(profile?.id==='turismo' && project?.id==='tour360' && !local){
+      // Keep the three panoramic spheres. Only the other authorised 3D
+      // visits go on the wall, using the same stills as the level picker.
+      const rear=entries().filter(row=>row.tool==='cloud').map(row=>({
+        ...row,preview:'modules/turismo/assets/clouds/tours/'+row.sample+'-1.webp'
+      }));
+      const order=[...resolved.filter(Boolean),...rear].map(row=>row.id);
+      portals.set({...profile,gallery:{order,rear,side:[],rearTitle:'Recorridos en 3D'}},resolved);
     }else portals.set(profile,resolved,empty,extra);
     explore.textContent=project?.mode==='missions'?'Visitas y misiones':'Visitas';
     toggle.textContent=(local?.name||project?.title||profile?.name||'Módulos')+'  ▾';
@@ -193,10 +201,10 @@ export function mountHallModules(browser,options){
         await go(0);return;
       }
       const item=entries().find(row=>row.id===id);
-      if(!item || item.screenOnly && ctx.vrMode)return;
+      if(!item)return;
+      if(ctx.vrMode && (item.screenOnly||item.tool==='egypt'))return notice('Sal de la sesión de realidad virtual y abre esta visita en el navegador.');
       reset();
       if(item.tool==='egypt'){
-        if(ctx.vrMode)return notice('Sal de la sesión de realidad virtual y abre esta visita en el navegador.');
         tour=openVisit(ctx,visits(),id);
         return;
       }

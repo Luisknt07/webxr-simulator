@@ -121,6 +121,9 @@ async function run(){
           const module=c.hallModules.profile.id,doors=showArt||module==='industria'?1:0;
           return show('paintings')===showArt && show('graffiti')===showArt && !show('xylophone') &&
             !show('xylostick-left')&&!show('xylostick-right')&&!show('foxr')&&
+            !!show('Revestimiento posterior')===!showArt &&
+            c.raycontrol.states['module-portals'].colliderMesh.some(m=>m.name==='Acceso a sala grupal')===(!showArt && module!=='turismo') &&
+            c.raycontrol.states['module-portals'].colliderMesh.filter(m=>m.userData.portalId).length===(module==='turismo'?3:doors) &&
             !!show('Punto de encuentro')&&!states.some(k=>['doors','panoballs'].includes(k))&&
             !!show('Guía · '+c.hallModules.profile.heading)&&
             !!show('Ventana · '+c.hallModules.profile.heading)===!showArt&&
@@ -272,12 +275,33 @@ async function run(){
       await size(1600,825);
       await b.evaluate('smartTwinViewer.context.hallModules.select("turismo")');await delay(500);
       await checkHall('turismo',false);
+      await b.call(()=>{
+        const c=smartTwinViewer.context;
+        c.cameraRig.position.set(-1.207,0,2.7);c.camera.rotation.set(0,Math.PI,0);c.resetCollisionPose();
+      });
+      await wait("smartTwinViewer.context.raycontrol.states['module-portals'].colliderMesh.filter(o=>o.userData.preview).length===3");
+      await delay(450);
+      await b.screenshot('turismo-visitas');
+      await target('Visita · Kirkland');
+      await wait('!!document.querySelector(".st-scan .scan-close")');
+      await ui('.st-scan .scan-close');
+      await wait('!document.querySelector(".st-scan") && !smartTwinViewer.context.publicDialogOpen');
+      await b.evaluate('smartTwinViewer.context.hallModules.select("turismo")');await delay(500);
       for(const name of ['agropecuaria','alimentos','educacion']){
         await choose(name);await checkHall(name,false);
         assert(await b.evaluate('smartTwinViewer.context.editorRoots.hall.getObjectByName("Información · "+smartTwinViewer.context.hallModules.profile.heading).visible'));
       }
       await choose('industria');await checkHall('industria',false);
       await b.screenshot('industrial-lobby');
+      await b.call(()=>{
+        const c=smartTwinViewer.context;
+        c.cameraRig.position.set(-1.207,0,2.7);c.camera.rotation.set(0,Math.PI,0);c.resetCollisionPose();
+      });
+      await delay(450);
+      await b.screenshot('industrial-encuentro');
+      await target('Acceso a sala grupal');
+      await wait('document.querySelector("#workspace-access")?.open');
+      await ui('#workspace-access button');
       await approachGuide();await guideButton(605,580);await guidePage('medicion');
       const before=await b.evaluate('smartTwinViewer.context.cameraRig.position.toArray()');
       await guideButton(700,74);

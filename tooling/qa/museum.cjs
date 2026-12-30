@@ -88,6 +88,10 @@ async function run(){
         await wait('smartTwinViewer.context.museum?.id==='+JSON.stringify(stop.id));
         await delay(650);
         await cover(stop.slug);
+        const portals="smartTwinViewer.context.raycontrol.states['module-portals'].colliderMesh";
+        await wait(portals+'.filter(o=>o.userData.preview).length===7');
+        assert.deepEqual(await b.evaluate(portals+'.filter(o=>o.userData.preview).map(o=>o.userData.portalId).sort()'),
+          stops.filter(s=>s!==stop).map(s=>s.id).sort());
         if(stop.slug==='recepcion'){
           const point=await b.call(title=>{
             const c=smartTwinViewer.context,root=c.editorRoots.hall;

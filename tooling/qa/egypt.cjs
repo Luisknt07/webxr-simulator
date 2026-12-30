@@ -121,6 +121,12 @@ async function run(live){
         console.log(item.id,item.provider);
       };
       await size(false);
+      if(process.argv.includes('--gallery')){
+        await b.send('Page.navigate',{url:fixture.origin+'/webxr-simulator/#demostracion/turismo/egipto'});
+        await wait(ready,65000);
+        await checkGallery({b,wait,inside,control,click,size});
+        return;
+      }
       await b.send('Page.navigate',{url:fixture.origin+'/webxr-simulator/#proyectos/turismo'});
       await wait('!!document.querySelector("[data-project=egipto] .project-card")');
       await b.screenshot('egipto-biblioteca');
@@ -197,10 +203,62 @@ async function run(live){
       assert.equal(await b.evaluate('smartTwinViewer.getStats().frameErrors'),0);
     });
     assert.deepEqual(report.exceptions,[]);
+    if(process.argv.includes('--gallery'))return console.log('OK · Trece portales con foto, tres maquetas y regreso al lobby');
     console.log('OK · Biblioteca, 13 recorridos, paneles plegables, teclado, portal, regreso, recarga, control táctil y reconexión interna');
   }catch(error){
     console.error(report.exceptions.slice(-2),report.consoleErrors.slice(-2),report.screenshots.slice(-2));
     throw error;
   }finally{await fixture.close();}
+}
+async function checkGallery({b,wait,inside,control,click,size}){
+  const state="smartTwinViewer.context.raycontrol.states['module-portals'].colliderMesh";
+  await wait(state+'.filter(o=>o.userData.preview).length===13',12000);
+  assert.deepEqual(await b.evaluate(state+'.filter(o=>o.userData.preview).map(o=>o.userData.portalId).sort()'),
+    visits.map(v=>v.id).sort());
+  await b.screenshot('egipto-recibidor');
+  const pose=async(x,z,yaw,name)=>{
+    await b.call(([x,z,yaw])=>{
+      const c=smartTwinViewer.context;
+      c.cameraRig.position.set(x,0,z);
+      c.camera.rotation.set(0,yaw,0,'YXZ');c.resetCollisionPose();
+    },[x,z,yaw]);
+    await delay(490);
+    if(name)await b.screenshot('egipto-'+name);
+  };
+  const enter=async(id,model=false)=>{
+    const item=visits.find(v=>v.id==='egipto-'+id);
+    const point=await b.call(([id,model])=>{
+      const c=smartTwinViewer.context;
+      const node=c.raycontrol.states['module-portals'].colliderMesh.find(o=>
+        o.userData[model?'exhibitId':'portalId']===id);
+      const q=node.getWorldPosition(c.camera.position.clone()).project(c.camera);
+      if(Math.abs(q.x)>1||Math.abs(q.y)>1||q.z>1)throw Error('Fuera de encuadre '+id);
+      return [(q.x+1)*innerWidth/2,(1-q.y)*innerHeight/2];
+    },[item.id,model]);
+    console.log(model?'Maqueta':'Portal',id,point.map(Math.round));
+    await click(point);
+    await wait(inside,4500);
+    assert.equal(await b.evaluate('document.querySelector(".egypt-tour iframe").src'),item.embed);
+    await control('back');
+    await wait('!document.querySelector(".egypt-tour") && !smartTwinViewer.context.publicDialogOpen');
+  };
+  await pose(-1.207,2.7,Math.PI,'pared');
+  for(const id of ['meresanj','wahty','mehu','hermanos'])await enter(id);
+  await pose(3.45,-1.71,-Math.PI/2,'galeria');
+  for(const id of ['tutankamon','abu-serga','copto','muhammad-ali','alfath','gayer-anderson'])await enter(id);
+  await pose(-1.86,-4.5,0,'acceso');
+  await enter('piramide');
+  await pose(-2.8,2.92,Math.PI/2,'acceso-oeste');
+  await enter('menna');
+  await pose(4.55,3.6,Math.PI,'acceso-sur');
+  await enter('abu-simbel');
+  for(const [id,x,z] of [['piramide',-.513,-.97],['abu-simbel',1.697,-2.58],['menna',2.107,.291]]){
+    await pose(x,z+1.8,0,'modelo-'+id);
+    await enter(id,true);
+  }
+  await size(true);
+  await pose(-.467,3.7,Math.PI,'portal-tactil');
+  await enter('wahty');
+  assert.equal(await b.evaluate('smartTwinViewer.getStats().frameErrors'),0);
 }
 if(require.main===module)run(process.argv.includes('--live')).catch(error=>{console.error(error.stack);process.exitCode=1;});

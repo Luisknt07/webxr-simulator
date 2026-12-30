@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 // Static fittings use baked vertex colour in one draw. The native teleport
 // floor, plinth anchors and collision mesh stay in their authored coordinates.
-export function interior(root,profile,consoleFace,mounts){
+export function interior(root,profile,consoleFace,mounts,model){
   const points=[],colors=[],v=new THREE.Vector3(),n=new THREE.Vector3();
   let seed=7823;
   const rand=()=>((seed=seed*16807%2147483647)/2147483647);
@@ -77,8 +77,18 @@ export function interior(root,profile,consoleFace,mounts){
     round(x,z,1.008,r*.77,r*.77,.018,brass,true);
     round(x,z,1.02,r*.735,r*.735,.013,base);
     // The three original white supports are baked into the hall mesh.
-    // Give every unused support a physical exhibit, never a second link.
-    if(!bubble)exhibit(x,z,i);
+    if(bubble || (profile.models && !model.targets[i]))continue;
+    // Keep only the model's actual triangles selectable. Rays can pass
+    // through open arches and between adjacent exhibits.
+    const start=points.length;
+    exhibit(x,z,i);
+    if(model.targets[i]){
+      const piece=buildMesh(points.splice(start),colors.splice(start));
+      piece.geometry.computeBoundingBox();
+      piece.geometry.boundingBox.getCenter(piece.position);
+      piece.geometry.translate(-piece.position.x,-piece.position.y,-piece.position.z);
+      model.bind(piece,i);
+    }
   }
   function exhibit(x,z,i){
     const oak=linear('#ce965c'),paper=linear('#f5dfaf'),orange=linear('#f68331'),navy=linear('#17688c');
@@ -93,10 +103,14 @@ export function interior(root,profile,consoleFace,mounts){
       const stone=linear('#e4b777'),grain=linear('#ab7543'),gold=linear('#ffd478');
       const pyramid=(x0,y,z0,r,t,h,c)=>batch(new THREE.CylinderBufferGeometry(t,r,h,4),
         x+x0,1.027+y+h/2,z+z0,c,new THREE.Euler(0,Math.PI/4,0));
-      if(i===0){
+      const destination=model.targets[i]?.id;
+      if(destination==='egipto-piramide'){
         for(let j=0;j<20;j++)pyramid(0,.016*j,0,.34-j*.017,.323-j*.017,.016,stone.clone().multiplyScalar(.88+rand()*.21));
         pyramid(0,.32,0,.018,0,.024,gold);
-      }else if(i===1){
+      }else if(destination==='egipto-abu-simbel'){
+        // A recessed gate catches a click aimed at the centre of the entrance.
+        block(0,.19,-.052,.19,.29,.025,base);
+        for(const side of [-1,1])block(.039*side,.19,-.033,.072,.28,.018,navy);
         block(0,.027,0,.82,.054,.46,grain);
         for(const side of [-1,1]){
           const dx=side*.239;
@@ -110,11 +124,20 @@ export function interior(root,profile,consoleFace,mounts){
         block(0,.328,0,.27,.082,.13,stone);
         block(0,.379,0,.28,.024,.157,navy);
       }else{
-        block(0,.036,0,.27,.072,.27,grain);
-        block(0,.097,0,.212,.05,.212,stone);
-        pyramid(0,.122,0,.115,.069,.52,oak);
-        pyramid(0,.642,0,.069,0,.104,gold);
-        for(let j=0;j<7;j++)block(0,.18+j*.061,.079-j*.0038,.048-j*.003,.018,.009,grain);
+        // A recessed, painted doorway flanked by two miniature obelisks.
+        block(0,.025,0,.46,.05,.37,grain);
+        block(0,.225,-.069,.42,.35,.12,stone);
+        block(0,.21,.002,.148,.32,.03,base);
+        block(0,.404,-.064,.464,.038,.158,oak);
+        block(0,.433,-.059,.48,.021,.174,gold);
+        for(const side of [-1,1]){
+          block(.094*side,.2,.017,.043,.313,.063,grain);
+          for(let j=0;j<5;j++)block(.157*side,.12+j*.055,.001,.056,.027,.026,[navy,grain,oak][j%3]);
+          pyramid(.165*side,.05,.115,.052,.031,.24,stone);
+          pyramid(.165*side,.29,.115,.031,0,.05,gold);
+        }
+        for(let j=0;j<4;j++)block(0,.056+j*.013,.154-j*.034,.18,.014,.035,stone);
+        block(0,.37,.018,.244,.032,.064,navy);
       }
     }else if(profile.id==='industria' || profile.id==='alimentos'){
       if(i===0){
@@ -201,9 +224,13 @@ export function interior(root,profile,consoleFace,mounts){
   for(const dx of [-2.37,2.37]){
     box(.89+dx,4.68,-.98,.014,1.44,.014,steel);
   }
-  const geom=new THREE.BufferGeometry();
-  geom.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
-  geom.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
-  const mesh=new THREE.Mesh(geom,new THREE.MeshBasicMaterial({vertexColors:THREE.VertexColors,side:THREE.DoubleSide}));
-  mesh.name='Recepción · mobiliario';root.add(mesh);
+  function buildMesh(vertices,tints){
+    const geom=new THREE.BufferGeometry();
+    geom.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
+    geom.setAttribute('color',new THREE.Float32BufferAttribute(tints,3));
+    const mesh=new THREE.Mesh(geom,new THREE.MeshBasicMaterial({vertexColors:THREE.VertexColors,side:THREE.DoubleSide}));
+    root.add(mesh);
+    return mesh;
+  }
+  buildMesh(points,colors).name='Recepción · mobiliario';
 }

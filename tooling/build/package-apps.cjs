@@ -252,7 +252,9 @@ function makePlan(root, application, compilation, fresh = false) {
     add('covers/alimentos.jpg', 'modules/alimentos/cover.jpg');
     add('covers/educacion.jpg', 'modules/educacion/cover.jpg');
     add('covers/turismo.jpg', 'modules/turismo/cover.jpg');
-    add('modules/turismo/projects/egipto/portada.jpg','modules/turismo/projects/egipto/portada.jpg');
+    const egypt=require('../../modules/turismo/projects/egipto/catalog.mjs');
+    add(egypt.cover,egypt.cover);
+    for(const visit of egypt.visits)add(visit.preview,visit.preview);
     for(const stop of require('../../packages/museography/catalog.mjs').stops){
       const image='modules/turismo/projects/museo/'+stop.slug+'.webp';
       add('covers/museo-'+stop.slug+'.webp',image);

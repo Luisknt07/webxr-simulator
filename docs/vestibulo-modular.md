@@ -1,6 +1,6 @@
 # Salas por módulo
 
-En Inicio, elige una de las salas habilitadas en [la instalación](instalaciones-modulares.md). Cada módulo usa la arquitectura de Hello. Al entrar encontrarás la guía del módulo en el atril de la izquierda. Las puertas azules comunican espacios y las esferas abren lienzos o visitas panorámicas. Las estaciones locales se exploran en la sala.
+En Inicio, elige una de las salas habilitadas en [la instalación](instalaciones-modulares.md). Cada módulo usa la arquitectura de Hello. Al entrar encontrarás la guía del módulo en el atril de la izquierda. Los portales con foto comunican espacios y las esferas abren lienzos o visitas panorámicas. Las estaciones locales se exploran en la sala.
 
 ## Accesos de Inicio
 
@@ -14,9 +14,9 @@ La dirección de una portada tiene la forma `#proyectos/artes`. También funcion
 
 La biblioteca muestra una tarjeta por proyecto. El contador incluye únicamente las tarjetas que coinciden con los filtros. Pulsa una tarjeta con niveles para escoger dónde empezar. Si el proyecto incluye un lobby, aparece primero y se distingue como nivel inicial.
 
-- **Artes → Taller de artes** incluye Lobby, Retrato, El Ángel, Paisaje y Pintar el muro. También puedes llegar a la escultura desde la puerta azul del lobby si el nivel está disponible.
+- **Artes → Taller de artes** incluye Lobby, Retrato, El Ángel, Paisaje y Pintar el muro. También puedes llegar a la escultura desde el portal con foto del lobby si el nivel está disponible.
 - **Turismo y patrimonio** reúne el lobby y las seis visitas en un proyecto. El escáner sigue siendo una herramienta.
-- En **Industria y logística** hay diez proyectos de referencia. **Centro de operaciones** incluye dos niveles, **Lobby** y **Bodega Industrial**. El portal azul del vestíbulo y la ficha del segundo nivel abren la misma instalación. Además de **Modo juego**, ocho proyectos reúnen las otras 24 prácticas. Hay nueve niveles de Fundamentos, cuatro de Automatización avanzada, dos de Centros de distribución, dos de CEDI robotizados, dos de Robótica industrial, tres de realidad virtual, uno de Montacargas y uno de Laboratorio industrial. Se mantienen los [archivos editables de ejemplo](../modules/logistica-industrial/projects/examples/README.md).
+- En **Industria y logística** hay diez proyectos de referencia. **Centro de operaciones** incluye dos niveles, **Lobby** y **Bodega Industrial**. El portal de la bodega en el vestíbulo y la ficha del segundo nivel abren la misma instalación. Además de **Modo juego**, ocho proyectos reúnen las otras 24 prácticas. Hay nueve niveles de Fundamentos, cuatro de Automatización avanzada, dos de Centros de distribución, dos de CEDI robotizados, dos de Robótica industrial, tres de realidad virtual, uno de Montacargas y uno de Laboratorio industrial. Se mantienen los [archivos editables de ejemplo](../modules/logistica-industrial/projects/examples/README.md).
 - En **Agropecuaria**, **Alimentos** y **Educación**, el lobby incluye las estaciones de trabajo. Medición, Pizarra y Monitor web se utilizan dentro de las salas.
 
 ### Administrar la biblioteca de un módulo
@@ -71,7 +71,14 @@ Acércate al atril o selecciona **Guía de estaciones** en el menú del módulo 
 | [Alimentos](https://luisknt07.github.io/webxr-simulator/#demostracion/alimentos) | Proceso | Envases | Lotes |
 | [Educación](https://luisknt07.github.io/webxr-simulator/#demostracion/educacion) | Aula | Laboratorio | Exposición |
 
-En Industria, acércate a las maquetas de carga, estantería y rodillos para leer sus explicaciones. La puerta azul que está junto al monitor lleva a la bodega. En Artes puedes estudiar los cuadros con la lupa y practicar en el muro de aerosol. En Turismo, la ventana panorámica da a la montaña y el selector ofrece las tres visitas de escaneo en pantalla.
+En Industria, pulsa la maqueta de carga para entrar en la bodega o usa el portal junto al monitor. En Artes puedes estudiar los cuadros con la lupa y practicar en el muro de aerosol. En Turismo, gira hacia la pared trasera para entrar en los recorridos de Edificio, Kirkland y Atelier. Cuando el lobby carece de mural y de visitas adicionales, esa pared ofrece un acceso a **Sala grupal**.
+
+### Galerías de Turismo
+
+- En [Egipto monumental](https://luisknt07.github.io/webxr-simulator/#demostracion/turismo/egipto) hay tres puertas principales, cuatro portales de tumbas al fondo y seis de arte y arquitectura a la derecha. Puedes pulsar cualquier punto de la foto, la maqueta o su rótulo. Las maquetas llevan a la Gran Pirámide, Abu Simbel y la tumba de Menna.
+- **Visitas** enumera los destinos. Los números de las fotos coinciden con los del selector dentro del recorrido. Las puertas y las maquetas se ajustan a los permisos y las misiones. Si se ocultan niveles, los demás se redistribuyen.
+- El visor abre cada recorrido dentro del simulador. La visita necesita conexión con el proveedor y se realiza fuera de la sesión inmersiva. **Volver** cierra el recorrido y conserva la posición en la sala.
+- En el museo, las tres puertas y la pared trasera ofrecen los demás destinos habilitados. Cada cambio de sala actualiza los accesos.
 
 Selecciona una esfera, su rótulo o una puerta. También puedes usar el selector superior o el menú del visor de realidad virtual. El botón de regreso vuelve al vestíbulo del módulo. Elige **Sala principal** para recuperar el museo original con las seis esferas, el xilófono y sus carteles.
 
@@ -109,6 +116,9 @@ node tooling/qa/module-projects.cjs
 node tooling/qa/module-projects.cjs --studio
 node tooling/qa/module-studies.cjs
 node tooling/qa/public-module-lobbies.cjs
+node tooling/qa/egypt.cjs --gallery
+node tooling/qa/egypt.cjs
+node tooling/qa/museum.cjs
 node tooling/qa/public-welcome-layout.cjs
 node tooling/qa/shared-module-lobbies.cjs industria
 node tooling/qa/shared-module-lobbies.cjs artes

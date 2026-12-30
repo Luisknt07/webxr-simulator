@@ -147,10 +147,15 @@ export function museumVisit(ctx,options){
     if(disposed||!rooms.includes(target)||!eras[stage]||current===target&&era===stage)return;
     if(current!==target){
       quiz=false;compact=false;feedback='';angle=0;scale=1;cool=false;silence();
-      portals.set({museum:true,heading:target.title,welcome:target.text,inspect:()=>{
+      const doors=museumDoors(rooms,id);
+      const remaining=rooms.filter(r=>r!==target && !doors.some(d=>d?.id===r.id));
+      const preview=r=>'covers/museo-'+r.slug+'.webp';
+      const gallery={order:rooms.map(r=>r.id),side:[],rearTitle:'Salas del museo',
+        rear:remaining.map(r=>({id:r.id,title:r.title,preview:preview(r)}))};
+      portals.set({museum:true,gallery,heading:target.title,welcome:target.text,inspect:()=>{
         if(ctx.vrMode){speak();return;}
         ctx.desktopLook?.unlock();ctx.input?.reset();opened=true;compact=false;quiz=false;paint();
-      },instruments:id==='lobby'||id==='museo-pinturas',accent:'#edbe80',stations:[],guide:{}},museumDoors(rooms,id));
+      },instruments:id==='lobby'||id==='museo-pinturas',accent:'#edbe80',stations:[],guide:{}},doors.map(door=>door && {...door,preview:preview(museumStop(door.id))}));
     }
     current=target;era=stage;
     desk?.dispose();display?.dispose();

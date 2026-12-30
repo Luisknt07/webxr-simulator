@@ -28,7 +28,7 @@ export function lobbyConsole(root,profile,slots){
     regions.length=0;
     spatial.paint(g,w,h,{radius:34,fill:item?'#142437':'#242341',stroke:accent});
     card.draw(body,{messageType:item?'guide':'welcome',title:item?.title||'Guía de la sala',
-      text:item?(item.guide||profile.guide[item.id]):'Elige una pestaña para consultar las instrucciones. Usa Sala grupal para reunirte con tu equipo.',fontSize:.06,backgroundOpacity:1,
+      text:item?(item.guide||profile.guide[item.id]):profile.models?profile.welcome:'Elige una pestaña para consultar las instrucciones. Usa Sala grupal para reunirte con tu equipo.',fontSize:.06,backgroundOpacity:1,
       ...(item?{accentColor:accent,backgroundColor:'#142437'}:{})});
     g.drawImage(body,0,0);
     function button(x,y,width,height,text,key,selected){

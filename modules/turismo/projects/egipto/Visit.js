@@ -81,7 +81,7 @@ export function openVisit(ctx,items,id){
       const image=el(row,'img');
       image.alt='';image.loading='lazy';image.referrerPolicy='no-referrer';
       image.onerror=()=>{image.onerror=null;image.src=cover;};
-      image.src=item.src||cover;
+      image.src=item.preview||cover;
       el(row,'small',number(index+1));
       el(row,'span',item.title);
       choices.push(row);
