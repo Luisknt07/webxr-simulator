@@ -8,10 +8,11 @@ async function run(){
  const fixture=await startFixture(password,{httpLoopback:true,voice:{enabled:false,key:''}});
  const report={exceptions:[],consoleErrors:[],responses:[],failedRequests:[],screenshots:[]};
  fixture.renderBackend=process.env.STUDIO_QA_ANGLE||'d3d11';
- const moduleId=process.argv[2]||'industria';
+ const museum=process.argv.includes('--museum');
+ const moduleId=museum?'turismo':process.argv[2]||'industria';
  async function visit(b,invitation){
    await isolateDemoVideo(b);
-   const url=fixture.origin+'/play?'+(invitation?'room='+invitation:'scene=original-hall&panel=rooms&lobby='+moduleId);
+   const url=fixture.origin+'/play?'+(invitation?'room='+invitation:'scene=original-hall&panel=rooms&lobby='+moduleId+(museum?'&museum=1':''));
    await b.send('Page.navigate',{url});
    await b.until(()=>b.evaluate('!!document.getElementById("login")'),'Inicio de sesión',20000);
    await b.call((username,password)=>{
@@ -36,6 +37,12 @@ async function run(){
        reception:h.getObjectByName('Guía · '+s.meeting.profile.heading)?.userData.lobbyPage};
    });
    assert.equal(info.module,moduleId);assert.equal(info.saved,moduleId);
+   if(museum){
+     assert.equal(info.name,'Museo Virtual');
+     assert(info.xylo && info.paintings);
+     assert.equal(await b.evaluate('context.museum.id'),'lobby');
+     return info;
+   }
    assert.equal(info.xylo,false);assert.equal(info.paintings,moduleId==='artes');
    assert.equal(info.portals.length,3);
    assert.equal(info.reception,'welcome');
@@ -57,7 +64,20 @@ async function run(){
         await other.evaluate('context.studio.meeting.visit("medicion")');
         assert.equal(await other.evaluate('context.studio.workshop.mode'),'distance');
       }
-      if(moduleId==='turismo'){
+      if(museum){
+        await host.evaluate('context.studio.meeting.visit("museo-historia")');
+        await other.until(()=>other.evaluate('context.museum.id==="museo-historia"'),'Sin sincronizar el museo',18000);
+        await host.evaluate('context.museum.set("museo-historia",2)');
+        await other.until(()=>other.evaluate('context.museum.state.era===2'),'No se sincronizó la maqueta',18000);
+        await other.evaluate('context.studio.meeting.visit("museo-temporal")');
+        assert.equal(await other.evaluate('context.museum.id'),'museo-historia');
+        await host.evaluate('context.studio.meeting.visit("museo-panorama")');
+        await other.until(()=>other.evaluate('context.museum.id==="museo-panorama"'),'Sin sala panorámica',18000);
+        await other.evaluate('context.projectPanoramas.openPortal(4)');
+        await other.until(()=>other.evaluate('context.panoramaTour.active'),'Panorama no disponible',15000);
+        await host.evaluate('context.studio.meeting.visit("museo-auditorio")');
+        await other.until(()=>other.evaluate('!context.panoramaTour.active && context.museum?.id==="museo-auditorio"'),'No volvió del panorama a la sesión',18000);
+      }else if(moduleId==='turismo'){
         await other.evaluate('context.studio.meeting.visit("museum")');
         await other.until(()=>other.evaluate('context.panoramaTour.active'),'Sin panorama',15000);
       }

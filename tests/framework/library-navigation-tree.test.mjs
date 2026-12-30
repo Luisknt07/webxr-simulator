@@ -47,7 +47,7 @@ test('tree navigation covers all library resources and conceptual documentation 
  const before=JSON.stringify(resources),allLeaves=taxonomy.GROUPS.flatMap(group=>leaves(taxonomy.navigationTree(group.id))),concepts=taxonomy.pendingResources([]);
  assert.deepEqual(resources.map(row=>row.id),catalog.RESOURCES.map(row=>row.id));assert.equal(concepts.length,198);
  for(const resource of resources.concat(concepts))assert(allLeaves.some(node=>taxonomy.matchesPath(resource,node.path)),resource.id);
- assert.equal(catalog.resourceFamilies.listFamilies(resources).length+resources.filter(resource=>!catalog.resourceFamilies.familyFor(resource)).length,300);
+ assert.equal(catalog.resourceFamilies.listFamilies(resources).length+resources.filter(resource=>!catalog.resourceFamilies.familyFor(resource)).length,304);
  const edited=taxonomy.navigationTree('TR');edited[0].children[0].label='Changed';assert.notEqual(taxonomy.navigationTree('TR')[0].children[0].label,'Changed','Consumers receive independent presentation nodes.');
  assert.equal(JSON.stringify(resources),before);
 });

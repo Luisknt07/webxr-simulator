@@ -1,3 +1,5 @@
+import {museumVisit} from '../../packages/museography/MuseumVisit.js';
+import {museumStop} from '../../packages/museography/catalog.mjs';
 import {canVisit} from './ProjectPolicy.mjs';
 import {destinations, hallId, lobbies, lobbyFor, stationSlots, projectSlots} from '../../modules/lobbies.js';
 import {mountLobbyPortals} from '../../packages/navigation-ui/LobbyPortals.js';
@@ -48,8 +50,20 @@ export function mountHallModules(browser,options){
   let project=ctx.libraryProject;
   const defaultProject=p=>ctx.defaultLobby?.(p);
   const profiles=()=>local?[profile]:lobbies.filter(p=>lobbyFor(p.id,features()) && (p===profile || defaultProject(p)!==null));
-  let linked=[];
-  const entries=()=>[...linked,...destinations(profile,features()).filter(row=>canVisit(project,row.id) && (!empty || ['web','board','medicion'].includes(row.id)))];
+  let linked=[],museum;
+  const museumRooms=()=>project.levels.filter(level=>canVisit(project,level.id) &&
+    (level.id!=='museo-panorama'||ctx.sceneFeatures?.tour360!==false)).map(l=>museumStop(l.id)).filter(Boolean);
+  function startMuseum(id){
+    const rooms=museumRooms();
+    museum=museumVisit(ctx,{rooms,portals,start:rooms.some(r=>r.id===id)?id:rooms[0]?.id,
+      move:visit,notify:notice,meet:options.openRooms,openPanorama:()=>options.visitInterior(0)});
+  }
+  const entries=()=>[
+    ...(project?.levels||[]).filter(level=>level.activity?.tool==='museum'&&canVisit(project,level.id)).map(l=>l.activity),
+    ...linked,
+    ...destinations(profile,features()).filter(row=>canVisit(project,row.id) &&
+      (!empty || ['web','board','medicion'].includes(row.id)))
+  ];
   function showLevels(){
     expand(false);
     ctx.desktopLook.unlock();ctx.input.reset();
@@ -83,7 +97,10 @@ export function mountHallModules(browser,options){
       }
       linked.push(...extra);
     }
-    portals.set(profile,resolved,empty,extra);
+    const stop=museum?.id;
+    museum?.dispose();museum=null;
+    if(profile?.id==='turismo' && project?.id==='museo' && museumRooms().length)startMuseum(stop);
+    else portals.set(profile,resolved,empty,extra);
     toggle.textContent=(local?.name||project?.title||profile?.name||'Módulos')+'  ▾';
     menu.replaceChildren();
     if(profile){
@@ -93,9 +110,9 @@ export function mountHallModules(browser,options){
         if(ctx.publicCaptureSession?.current?.capture.getState().recording)return notice('Detén la grabación antes de salir.');
         window.location.hash='#proyectos/'+profile.id;
       }).dataset.projects=profile.id;
-      if(!empty)button(menu,'Guía de estaciones',guide).dataset.guide='reception';
+      if(!empty&&!museum)button(menu,'Guía de estaciones',guide).dataset.guide='reception';
       const tool=profile.id==='turismo'?'scanner':profile.id==='industria'?'game':null;
-      if(!local && tool && ctx.openModuleTool && (tool!=='game'||canVisit(project,'game'))){
+      if(!local && !museum && tool && ctx.openModuleTool && (tool!=='game'||canVisit(project,'game'))){
         const link=button(menu,tool==='scanner'?'Escáner 3D':'Modo juego',()=>{
           expand(false);
           ctx.desktopLook.unlock();
@@ -148,16 +165,31 @@ export function mountHallModules(browser,options){
         if(row===null)return;
         project=row||null;
       }
-      profile=next;render();
+      profile=next;museum?.dispose();museum=null;render();
       options.pose();
-      if(!local)history.replaceState(history.state,'','#demostracion'+(profile?'/'+profile.id:'')+(project?.id.startsWith('p-')?'/'+project.id:''));
+      if(!local)history.replaceState(history.state,'','#demostracion'+(profile?'/'+profile.id:'')+(project?.id.startsWith('p-')||project?.id==='museo'?'/'+project.id:''));
     });
   }
   function visit(id){
     return run(async()=>{
+      if(id==='lobby' && museum && canVisit(project,id)){
+        reset();
+        if(project.id==='museo')museum.set(id);
+        else render();
+        await go(0);return;
+      }
       const item=entries().find(row=>row.id===id);
       if(!item || item.screenOnly && ctx.vrMode)return;
       reset();
+      if(item.tool==='museum'){
+        if(!museum)startMuseum(id);
+        museum.set(id);
+        const painting=id==='museo-pinturas';
+        await go(0,painting?{id:'gallery',position:[8.1,1.66,-1.71],distance:2.65,yaw:-Math.PI/2}:undefined);
+        activity=item;
+        return;
+      }
+      if(museum&&project.id!=='museo')render();
       if(item.tool==='project'){
         if(!item.projectId || !ctx.openLobbyProject?.(profile,item.projectId))notice('Este proyecto ya no está disponible en el módulo.');
         return;
@@ -218,10 +250,11 @@ export function mountHallModules(browser,options){
     const away=!!(ctx.room || activity || ctx.workshopToolActive || ctx.panoramaTour?.active);
     // A local interaction does not leave the hall. Keep its exhibits visible.
     portals.show(!!profile && !busy && !options.blocked() && !ctx.panoramaTour?.active);
+    museum?.show(!ctx.room&&!busy&&!options.blocked()&&!ctx.panoramaTour?.active);
     const hidden=!!(ctx.vrMode||ctx.publicDialogOpen||ctx.panoramaTour?.active||options.blocked()||busy || (!profile && away));
     if(nav.hidden!==hidden)nav.hidden=hidden;
     if(nav.hidden && !menu.hidden)expand(false);
-    const hideBack=!profile||!away;
+    const hideBack=!!museum||!profile||!away;
     if(back.hidden!==hideBack)back.hidden=hideBack;
     if(!back.hidden && back.textContent!=='← '+profile.name)back.textContent='← '+profile.name;
     if(toggle.hidden===hideBack)toggle.hidden=!hideBack;
@@ -240,6 +273,7 @@ export function mountHallModules(browser,options){
     },
     home(){activity=null;controls.endFocus();},
     xrRows(){
+      if(museum)return museum.xrRows();
       if(profile && (ctx.room||activity||ctx.workshopToolActive))return [['lobby','Volver a '+profile.title,()=>select(profile.id)]];
       return [...(profile&&!empty?[['reception','Guía de estaciones',guide]]:[]),
         ...entries().filter(item=>!item.screenOnly).map(item=>['activity-'+item.id,item.title,()=>visit(item.id)]),
@@ -249,7 +283,7 @@ export function mountHallModules(browser,options){
   };
   ctx.hallModules=api;
   browser.onDispose(()=>{
-    events.abort();nav.remove();portals.dispose();delete ctx.hallModules;
+    events.abort();nav.remove();museum?.dispose();portals.dispose();delete ctx.hallModules;
   });
   update();
   return api;

@@ -256,6 +256,29 @@ export default class StudioTools {
     if (resource.behaviorSource) snapshots[0].record.behaviors = findSource(resource.behaviorSource)[1].behaviors;
     return snapshots;
   }
+  addMuseumFurniture(kind,name) {
+    const editor=this.editor,{document,roomId}=editor;
+    return editor.perform(()=>{
+      if(document.transaction || editor.transform.dragging)throw Error('Termina la edición anterior.');
+      const parts=require('../../../packages/museography/furniture.cjs').parts(kind);
+      const anchor=editor.root.worldToLocal(editor.orbit.target.clone());
+      document.begin();
+      try {
+        const pieces=parts.map(({type,color,name,position,scale,glass})=>{
+          const object=document.addPrimitive(roomId,type,color);
+          document.setProperty(object,'name',name);
+          const [x,y,z]=position;
+          document.setTransform(object,{position:[anchor.x+x,y,anchor.z+z],scale});
+          if(glass)document.setBehaviors(object,[{...schema.defaultBehavior('surfaceMaterial'),
+            preset:'glass',color,opacity:.12,metalness:0,roughness:.18,colorMapMode:'none'}]);
+          return object;
+        });
+        const group={id:uid('group'),name,roomId,members:pieces.map(object=>object.userData.editorId)};
+        document.setStudio({groups:[...(document.studio?.groups||[]),group]});
+        document.commit();return pieces[0];
+      }catch(error){document.cancel();throw error;}
+    });
+  }
   async addOriginalObjects(resourceId) {
     const editor = this.editor, {roomId, projectGeneration} = editor;
     const snapshots = this.originalSnapshots(resourceId);

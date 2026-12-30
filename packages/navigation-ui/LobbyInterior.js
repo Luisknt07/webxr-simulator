@@ -128,14 +128,16 @@ export function interior(root,profile,consoleFace,mounts){
     }
   }
   // Reception desk, with a bevel behind the panel instead of a floating card.
-  const {x,y,z}=consoleFace.position;
-  ground(x,z,.44);
-  round(x,z,.042,.39,.35,.082,steel);
-  round(x,z,.088,.313,.313,.012,light,true);
-  round(x,z,.101,.292,.284,.02,base);
-  box(x,.445,z,.225,.71,.097,steel,new THREE.Euler(0,consoleFace.rotation.y,0));
-  const back=v.set(0,0,-.061).applyEuler(consoleFace.rotation).add(consoleFace.position);
-  box(back.x,back.y,back.z,1.228,.86,.085,base,consoleFace.rotation);
+  if(consoleFace){
+    const {x,y,z}=consoleFace.position;
+    ground(x,z,.44);
+    round(x,z,.042,.39,.35,.082,steel);
+    round(x,z,.088,.313,.313,.012,light,true);
+    round(x,z,.101,.292,.284,.02,base);
+    box(x,.445,z,.225,.71,.097,steel,new THREE.Euler(0,consoleFace.rotation.y,0));
+    const back=v.set(0,0,-.061).applyEuler(consoleFace.rotation).add(consoleFace.position);
+    box(back.x,back.y,back.z,1.228,.86,.085,base,consoleFace.rotation);
+  }
   // Slim recessed reveal across the gallery. Leave the easel area free.
   function foliage(x,z,h){
     ground(x,z,.41);
@@ -162,7 +164,7 @@ export function interior(root,profile,consoleFace,mounts){
   // Give the slatted screens a solid edge, including the deep ticker recess.
   box(-5.38,2.08,-.85,.66,4.16,3.32,base);
   box(4.60,2.14,-7.19,6.42,4.28,.10,wood);
-  if(profile.id!=='artes')box(8.21,2.06,-1.71,.2,4.12,10.24,base);
+  if(profile.id!=='artes'&&!profile.museum)box(8.21,2.06,-1.71,.2,4.12,10.24,base);
   // Thin light tracks above the portal area, never at the user's eye level.
   for(const [r,y,width,color] of [[2.37,3.96,.066,steel],[2.37,3.905,.038,light],[2.18,3.96,.014,brass]]){
     batch(new THREE.TorusBufferGeometry(r,width,8,96),.89,y,-.98,color,new THREE.Euler(Math.PI/2,0,0),color!==steel);

@@ -638,7 +638,8 @@ export default class StudioExperience {
     const library=this.editor.simulation.equipmentDesign?.roomLibrary;
     const equipmentLibrary=shared && this.room?.role==='host' &&
       (library?.roomId===this.room.id ? library.data : this.room.state?.equipmentLibrary);
-    return {format: 'hello-studio-execution', version: 1, ...(ledger?{practiceLedger:ledger}:{}), ...(demoLedger?{demoLedger}:{}), ...(packingScans?{packingScans}:{}), ...(equipmentLibrary?{equipmentLibrary}:{}), simulation: captureSimulation(this.editor.simulation, {allowHeld: shared, analyticsHistorySamples: shared ? 2 : undefined}), paused: !!this.editor.simulationPaused,
+    const museum=(shared||catalog) && this.meeting?.museum?.state;
+    return {format: 'hello-studio-execution', version: 1, ...(museum?{museum}:{}), ...(ledger?{practiceLedger:ledger}:{}), ...(demoLedger?{demoLedger}:{}), ...(packingScans?{packingScans}:{}), ...(equipmentLibrary?{equipmentLibrary}:{}), simulation: captureSimulation(this.editor.simulation, {allowHeld: shared, analyticsHistorySamples: shared ? 2 : undefined}), paused: !!this.editor.simulationPaused,
       camera: {position: this.ctx.cameraRig.position.toArray(), quaternion: this.ctx.cameraRig.quaternion.toArray(),
         headPosition: this.ctx.camera ? this.ctx.camera.position.toArray() : undefined, headQuaternion: this.ctx.camera ? this.ctx.camera.quaternion.toArray() : undefined}};
   }
@@ -820,7 +821,7 @@ export default class StudioExperience {
     const version = editor.changeVersion, state = this.captureExecution(false, {catalog:true});
     const lobby=this.meeting?.current();
     if(lobby)state.lobby=lobby.id;
-    const room = await this.client.createRoom({name:(lobby?.name||project.name).slice(0,100), projectId, projectRevision, roomId, state});
+    const room = await this.client.createRoom({name:(state.museum?'Museo Virtual':lobby?.name||project.name).slice(0,100), projectId, projectRevision, roomId, state});
     assertContext();
     if (editor.changeVersion !== version) throw Error('El escenario cambió mientras se creaba la sala. La sesión anterior queda en Mis sesiones recientes.');
     await this.attachRoom(room);
@@ -958,6 +959,7 @@ export default class StudioExperience {
     }else if(media.status!=='unconfigured'&&media.status!=='connecting')button(root,'Reconectar tiempo real',()=>media.connect(this.room));
   }
   applyRemoteState(state) {
+    this.meeting?.follow(state.museum);
     if (this.presentation) this.presentation.before(this.editor.simulation);
     restoreSimulation(this.editor.simulation, state.simulation, {reuse: true});
     demoStock.restorePlacements(this.editor.simulation, this.demoStockRepairs);

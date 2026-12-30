@@ -60,6 +60,7 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
     if(!next)return;
     ctx.editorXylophone?.releaseHeld();
     for(const obj of objects){
+      if(next.museum && (obj.name==='paintings'||next.instruments&&obj.name.startsWith('xylo')))continue;
       if(!empty && next.id==='artes' && (obj.name==='paintings'||obj.name==='graffiti' && ctx.hallModules?.allows?.('mural')!==false))continue;
       const before=obj.visible;obj.visible=false;restore.push(()=>obj.visible=before);
     }
@@ -76,10 +77,12 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
     const mounts=[[-.513,1.48,-.97],[1.697,1.48,-2.58],[2.107,1.48,.291]].map((point,i)=>[...point,!!layout.bubbles[i]]);
     const defaults=slots.every((item,i)=>item?.id===next.stations[i]);
     const welcome=defaults?next.welcome:'Consulta el atril para conocer las actividades disponibles. Acércate a cada estación para leer su explicación.';
-    guide=lobbyConsole(root,next,slots);
-    sign=dressHall(root,next,ctx.assets,guide.face,mounts,publicView);
-    if(meet){planes.push(sign);keys.set(sign,'meet');}
-    planes.push(guide.face);keys.set(guide.face,'guide');
+    if(!next.museum){
+      guide=lobbyConsole(root,next,slots);
+      sign=dressHall(root,next,ctx.assets,guide.face,mounts,publicView);
+      if(meet){planes.push(sign);keys.set(sign,'meet');}
+      planes.push(guide.face);keys.set(guide.face,'guide');
+    }
     for(const ball of balls){
       if(!ball)continue;
       const {visible,name}=ball,y=ball.userData.floatY,position=ball.position.clone(),scale=ball.scale.clone();
@@ -136,7 +139,7 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
       ];
       mounts.forEach(([x,,z],i)=>cards.push({title:models[i][0],text:models[i][1],position:[x,1.99,z],range:2.45,width:.82}));
     }
-    hints=floatingGuide(ctx,root,cards);
+    if(!next.museum)hints=floatingGuide(ctx,root,cards);
   }
   // The web monitor is an HTML layer. Give its existing clipper a silhouette
   // for each foreground sphere, so a live iframe cannot swallow a portal click.
@@ -162,11 +165,11 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
     return visible;
   };
   function show(visible,inHall=!ctx.room){
-    enabled=!!(profile&&guide&&visible&&inHall);
+    enabled=!!(profile&&(guide||profile.museum)&&visible&&inHall);
     if(inHall){
       for(const id of ['panoballs','doors','paintings','graffiti']){
         const state=ray.states[id];if(!state)continue;
-        if(profile && (!guide||profile.id!=='artes'||id==='panoballs'||id==='doors'||id==='graffiti' && ctx.hallModules?.allows?.('mural')===false)){
+        if(profile && !(profile.museum && id==='paintings') && (!guide||profile.id!=='artes'||id==='panoballs'||id==='doors'||id==='graffiti' && ctx.hallModules?.allows?.('mural')===false)){
           if(ray.currentStates.includes(state)){syncState(id,false);suspended.add(id);}
         }else if(suspended.delete(id) && (id!=='panoballs'||ctx.sceneFeatures?.tour360!==false))syncState(id,true);
       }

@@ -57,6 +57,15 @@ function disposeObject(object) {
 function procedural(resource) {
   const action = resource && resource.action;
   if (!action) throw new Error('Este recurso todavía no se puede insertar.');
+  if (action.type === 'museumFurniture') {
+    const group=new THREE.Group();
+    for(const part of require('../../../museography/furniture.cjs').parts(action.kind)){
+      const geometry=part.type==='box'?new THREE.BoxBufferGeometry(1,1,1):new THREE.CylinderBufferGeometry(.5,.5,1,32);
+      const mesh=new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({color:part.color,transparent:!!part.glass,opacity:part.glass ? .12:1}));
+      mesh.scale.fromArray(part.scale);mesh.position.fromArray(part.position);group.add(mesh);
+    }
+    return group;
+  }
   if (action.type === 'workshopSurface') return WorkshopView.resourcePreview(action.kind, resource.name);
   if (action.type === 'warehouseScanner') return createWarehouseReader();
   if (action.type === 'prefab') return createIndustrialPrefab(action.kind, action.variant);
@@ -106,7 +115,7 @@ export default class ResourceBrowser {
       const adapter = Object.create(library);
       adapter.instantiate = (descriptor, settings) => {
         const resource = this.resources.find(item => this._thumbnailKey(item) === descriptor.path);
-        if (resource && !this._moduleAvailable(resource)) return Promise.reject(new Error('El módulo del recurso ya no está disponible.'));
+        if ((!resource && descriptor.path?.startsWith('studio-resource/')) || (resource && !this._moduleAvailable(resource))) return Promise.reject(new Error('El módulo del recurso ya no está disponible.'));
         return resource ? Promise.resolve(procedural(resource)) : library.instantiate(descriptor, settings);
       };
       this.thumbnails.library = adapter; this.thumbnails.rootElement = this.grid;
@@ -391,7 +400,7 @@ export default class ResourceBrowser {
       return catalog.matches(resource, this.state.query);
     });
     const eligibleSelection = filtered.find(resource => resource.id === this.state.selected && this._moduleAvailable(resource));
-    if (!eligibleSelection && this.state.selected && this.resources.some(resource => resource.id === this.state.selected && !this._moduleAvailable(resource))) {this.state.selected = ''; this.clearPreview();}
+    if (!eligibleSelection && this.state.selected && !this.resources.some(resource => resource.id === this.state.selected && this._moduleAvailable(resource))) {this.state.selected = ''; this.clearPreview();}
     // Families are presentation only. Each card still selects, previews, drags
     // and inserts one exact native resource, including a variant found by search.
     const variantCount=filtered.length;

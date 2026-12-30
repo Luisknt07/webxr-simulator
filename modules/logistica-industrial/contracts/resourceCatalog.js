@@ -149,9 +149,20 @@ const RESOURCES = [
   resource('signage.contextual', 'Mensaje contextual', 'signage', 'Muestra instrucciones en el escenario. Puedes editar el texto y ajustar cuándo aparece al acercarse o mirar.', {
     action: {type: 'infoMessage'}, status: 'functional', reason: '', parameters: ['Título', 'Mensaje', 'Distancia y ángulo de aparición']
   }),
+  ...[
+    ['case','Vitrina de exposición','Vitrina con vidrio, bandeja y perfiles para colocar piezas 3D.'],
+    ['pedestal','Pedestal de escultura','Base cilíndrica con aro y cubierta para una obra.'],
+    ['frame','Marco de galería','Coloca una imagen delante del fondo. Ajusta las molduras a las dimensiones de la obra.']
+  ].map(([kind,name,description])=>resource('museo.'+kind,name,'interface',description+' Se mueve como grupo. Usa Mayús + G para editar las partes.',{
+    action:{type:'museumFurniture',kind},status:'visual',reason:'',tags:['museografía','exposición','museo'],
+    dimensions:{units:'m',configurable:true},parameters:['Tamaño','Color','Posición']
+  })),
+  resource('museo.light','Luz de exposición','interface','Añade una luz puntual para destacar una pieza. Ajusta el color, la intensidad y el alcance en Ambiente.',{
+    action:{type:'studio',method:'addLight'},status:'functional',reason:'',tags:['museografía','iluminación','museo']
+  }),
   ...originalResources.map(item => resource('museo.' + item.id, item.name, 'interface', item.description, {
     action: {type: 'originalObjects', resourceId: item.id}, status: 'functional', reason: '',
-    tags: ['galería', 'sala principal', 'experiencias originales', ...(item.id==='portal'?['puerta','portal azul','conectar niveles','enlace']:[])], interaction: ['Puntero', 'Mandos WebXR']
+    tags: ['museografía', 'galería', 'sala principal', 'experiencias originales', ...(item.id==='portal'?['puerta','portal azul','conectar niveles','enlace']:[])], interaction: ['Puntero', 'Mandos WebXR']
   })),
   ...Object.entries(workshop.kinds).map(([kind, surface]) => {
     const key = 'workshop.' + kind;

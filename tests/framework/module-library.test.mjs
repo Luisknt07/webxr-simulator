@@ -12,7 +12,7 @@ test('every module starts with its lobby, and workshop tools are never projects'
   for(const profile of lobbies){
     const rows=moduleLibrary(profile,{},studies);
     assert.equal(rows[0].levels[0].id,'lobby');
-    assert.equal(rows.flatMap(p=>p.levels).filter(l=>l.id==='lobby').length,1);
+    for(const row of rows)assert(row.levels.filter(l=>l.id==='lobby').length<=1);
     assert(!rows.some(p=>['board','web','medicion','scanner','angel','galeria'].includes(p.id)));
     if(!['artes','industria','turismo'].includes(profile.id))assert.equal(rows.length,1);
   }

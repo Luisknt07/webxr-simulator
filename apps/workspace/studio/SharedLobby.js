@@ -1,3 +1,5 @@
+import {groupRooms} from '../../../packages/museography/catalog.mjs';
+import {museumVisit} from '../../../packages/museography/MuseumVisit.js';
 import {hallId,lobbyFor,destinations,stationSlots,projectSlots} from '../../../modules/lobbies.js';
 import {arrivalGuide} from '../../../packages/navigation-ui/FloatingGuide.js';
 import {mountLobbyPortals} from '../../../packages/navigation-ui/LobbyPortals.js';
@@ -24,7 +26,9 @@ export function requestedLobby(params){
 export default class SharedLobby {
   constructor(studio){
     this.studio=studio;
-    this.requested=requestedLobby(new URL(window.location).searchParams);
+    const params=new URL(window.location).searchParams;
+    this.requested=requestedLobby(params);
+    this.requestMuseum=this.requested?.id==='turismo' && params.get('museum')==='1';
   }
   current(){
     const {editor,ctx,room}=this.studio;
@@ -45,6 +49,8 @@ export default class SharedLobby {
   connect(room){
     this.joined=room.roomId==='hall' && !room.state?.practice?lobbyFor(room.state?.lobby)?.id:null;
     this.requested=null;
+    this.requestMuseum=false;
+    this.guided=room.state?.museum;
     if(!this.joined)return;
     const {ctx,client}=this.studio;
     if(ctx.vrMode)return;
@@ -56,7 +62,15 @@ export default class SharedLobby {
     ctx.camera.rotation.set(-.054,Math.atan2(x-.9,ctx.cameraRig.position.z+1),0,'YXZ');
     ctx.resetCollisionPose?.();
   }
+  follow(tour){
+    if(!tour||this.studio.room?.role==='host')return;
+    this.guided=tour;
+    if(!this.museum)return;
+    if(this.museum.id!==tour.id && this.studio.ctx.panoramaTour?.active)this.studio.ctx.projectPanoramas?.close();
+    this.museum.set(tour.id,tour.era);
+  }
   dispose(){
+    this.museum?.dispose();this.museum=null;
     this.arrival?.dispose();this.arrival=null;
     this.portals?.dispose();this.portals=null;
     this.profile=null;
@@ -88,16 +102,29 @@ export default class SharedLobby {
     }
     if(this.arrival)this.dispose();
     const individual=!this.studio.room && !!editor.document.studio?.lobby;
-    const key=[profile.id,editor.projectGeneration,w.sketchEnabled,w.meterEnabled,individual].join('/');
+    const room=this.studio.room;
+    const guided=profile.id==='turismo' && (room?!!this.guided:this.requestMuseum);
+    const key=[profile.id,editor.projectGeneration,w.sketchEnabled,w.meterEnabled,individual,guided,room?.id,room?.role].join('/');
     if(!this.portals || key!==this.key){
       if(this.portals)this.dispose();
       this.key=key;this.profile=profile;
       const features={...ctx.sceneFeatures,sketch:w.sketchEnabled,meter:w.meterEnabled};
       this.slots=individual && profile.id!=='turismo'?stationSlots(profile,features):meetingStations(profile,features);
       this.portals=mountLobbyPortals(ctx,id=>this.visit(id),()=>this.studio.open('rooms'));
-      this.portals.set(profile,this.slots);ctx.meetingModule=profile.id;
+      ctx.meetingModule=profile.id;
+      const capabilities=this.studio.client?.capabilities;
+      const rooms=guided && groupRooms(capabilities?.projectLibraries?.turismo,ctx.sceneFeatures?.tour360!==false);
+      if(rooms?.some(stop=>stop.id==='lobby')){
+        const start=room?this.guided?.id:'lobby';
+        this.museum=museumVisit(ctx,{rooms,portals:this.portals,user:this.studio.client?.user?.id,
+          start,era:room?this.guided?.era:1,host:!room||room.role==='host',
+          move:id=>this.visit(id),meet:()=>this.studio.open('rooms'),notify:text=>this.studio.message(text),
+          openPanorama:()=>{
+            if(!ctx.projectPanoramas?.openPortal(4))this.studio.message('La panorámica aún no está disponible.');
+          }});
+      }else this.portals.set(profile,this.slots);
       const links=individual && editor.document.studio.lobbyLinks;
-      if(links){
+      if(links&&!this.museum){
         const original=this.slots;
         const apply=projects=>{
           this.slots=projectSlots(original,links,projects,profile.sector,editor.currentProject.id);
@@ -113,8 +140,13 @@ export default class SharedLobby {
       }
     }
     this.portals.show(!ctx.panoramaTour?.active,true);
+    this.museum?.show(!ctx.panoramaTour?.active);
   }
   async visit(id){
+    if(this.museum){
+      if(this.studio.room && this.studio.room.role!=='host')return this.studio.message('El anfitrión dirige la visita.');
+      this.museum.set(id);return;
+    }
     const s=this.studio,w=s.workshop,task=this.slots.find(row=>row?.id===id);
     if(!task||this.busy||s.editor.active)return;
     const room=s.room,profile=this.profile;

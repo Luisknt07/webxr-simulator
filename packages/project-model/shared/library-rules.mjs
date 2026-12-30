@@ -92,14 +92,14 @@ export function lockReason(project,level,inside=false){
 
 export function materialize(source,view){
   if(!view)return source;
-  const pool=new Map(source.flatMap(row=>row.levels.map(level=>[level.id,level])));
+  const pool=new Map([...source].reverse().flatMap(row=>row.levels.map(level=>[level.id,level])));
   const results=[];
   for(const row of view){
     const base=source.find(item=>item.id===row.id);
-    const levels=row.levels.filter(level=>pool.has(level.id)).map(level=>({...pool.get(level.id),...level}));
+    const levels=row.levels.filter(level=>pool.has(level.id)).map(level=>({...(base?.levels.find(l=>l.id===level.id)||pool.get(level.id)),...level}));
     if(!levels.length || (row.mode!=='open' && !levels.some(item=>item.id==='lobby')))continue;
     results.push({...base,...row,levels,src:levels[0].src,image:levels[0].image,
-      template:levels[0].id==='lobby',detail:base?.detail || 'Proyecto del módulo'});
+      template:levels[0].id==='lobby' && row.id!=='museo',detail:base?.detail || 'Proyecto del módulo'});
   }
   return results;
 }

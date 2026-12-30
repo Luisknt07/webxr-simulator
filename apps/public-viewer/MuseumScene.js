@@ -71,6 +71,7 @@ const museumStops = [
 ];
 
 function museumGuide(ctx) {
+  if(ctx.museum && !ctx.room)return ctx.museum.context();
   const profile=ctx.hallModules?.profile;
   if(profile && !ctx.room){
     const titles=profile.activities.filter(item=>!item.feature||ctx.sceneFeatures?.[item.feature]!==false).slice(0,3).map(a=>a.title).join(', ');
@@ -94,11 +95,11 @@ function museumSnapshot(ctx, project) {
     : ctx.vrMode ? 'Apunta con el mando y pulsa el gatillo para seleccionar. Gira la cabeza para mirar.'
     : 'Camina con W, A, S y D y mira con el ratón. En móvil, usa el control izquierdo para moverte y desliza a la derecha para mirar. Toca Usar para interactuar.';
   return {
-    projectId:project.id, roomId, sessionKey:project.id+':'+roomId, running:true,
-    objective:ctx.room ? 'Explora la sala '+title+'.' : 'Recorre la Sala principal y descubre sus portales y las actividades del taller.',
+    projectId:project.id, roomId, sessionKey:project.id+':'+roomId+(ctx.museum?':'+ctx.museum.id:''), running:true,
+    objective:ctx.museum ? title : ctx.room ? 'Explora la sala '+title+'.' : 'Recorre la Sala principal y descubre sus portales y las actividades del taller.',
     content:title+'. '+lastMessage, controls,
     guidance:{key:roomId+(ctx.desktopFlight?':flight':''), text:lastMessage},
-    recommendation:ctx.room ? 'Usa Vista para regresar.' : 'Abre Taller para ir directamente a una actividad.',
+    recommendation:ctx.museum ? 'Abre la ficha del museo y resuelve el reto de la sala.' : ctx.room ? 'Usa Vista para regresar.' : 'Abre Taller para ir directamente a una actividad.',
     safety:'En realidad virtual, mantén libre tu espacio físico y haz una pausa si sientes mareo.'
   };
 }
@@ -741,7 +742,7 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
     return ctx.panoramaTour?.active && ctx.panoramaTour.stops===indoorTour;
   }
   async function visitInterior(index){
-    if(ctx.hallModules?.allows('interior')===false)return;
+    if(ctx.museum?.id!=='museo-panorama' && ctx.hallModules?.allows('interior')===false)return;
     if(ctx.room!==0 || ctx.sceneFeatures?.tour360===false || loading)return;
     photos.close();
     const nav=ctx.panoramaTour,stop=indoorTour[index];
@@ -866,6 +867,7 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
         backendAvailable:configuration.backendAvailable===true, getUserId:getVoiceUserId,
         getSnapshot:()=>museumSnapshot(ctx,snapshot.project),
         localHelp:query=>{
+          if(ctx.museum && /pieza|museo|exposici|obra|maqueta|vitrina|escultura|vasija|tr.ptico|sala|reto|qu[eé] veo/i.test(query))return ctx.museum.context().lastMessage;
           const topic = Object.keys(workshopHelp).find(word=>query.includes(word));
           if (topic) {
             const feature = topic==='metro'?'meter':(topic==='pizarra'||topic==='sketch'?'sketch':null);

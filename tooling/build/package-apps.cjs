@@ -19,7 +19,7 @@ const FORMAT = 'smarttwin.publication', PUBLIC_SCENE = PUBLIC_DEMO_IDS[0];
 const PROFILES = ['public-viewer', 'core-empty', 'workspace'];
 const PUBLIC_CONTROL_STYLES = [
   'packages/voice-assistant/voice-assistant.css', 'packages/input-devices/input-device.css',
-  'packages/scene-capture/scene-capture.css', 'packages/navigation-ui/experience-header.css', 'packages/navigation-ui/library-manager.css',
+  'packages/scene-capture/scene-capture.css', 'packages/navigation-ui/experience-header.css', 'packages/museography/museum.css', 'packages/navigation-ui/library-manager.css',
   'packages/navigation-ui/workshop-browser.css', 'packages/navigation-ui/sketch.css', 'packages/navigation-ui/facility-layout.css',
   'packages/assistant-ui/practice-guide-avatar.css', 'packages/render-three/src/mobile-navigation.css'
 ];
@@ -252,6 +252,10 @@ function makePlan(root, application, compilation, fresh = false) {
     add('covers/alimentos.jpg', 'modules/alimentos/cover.jpg');
     add('covers/educacion.jpg', 'modules/educacion/cover.jpg');
     add('covers/turismo.jpg', 'modules/turismo/cover.jpg');
+    for(const stop of require('../../packages/museography/catalog.mjs').stops){
+      const image='modules/turismo/projects/museo/'+stop.slug+'.webp';
+      add('covers/museo-'+stop.slug+'.webp',image);
+    }
     const lobbies={industria:'logistica-industrial',artes:'artes',turismo:'turismo',alimentos:'alimentos',educacion:'educacion',agropecuaria:'agricultura'};
     for(const [id,folder] of Object.entries(lobbies)){
       const image='modules/'+folder+'/lobby.webp';

@@ -64,8 +64,20 @@ async function run(){
       assert.deepEqual(result.modules,['sector.arts']);
       assert.match(result.path,/\/modules\/artes\/projects\//);
       assert(result.hideTours && result.hideEquipment);
-      for(const name of ['workshop.board','workshop.facility','workshop.browser','museo.painting','museo.portal','museo.info'])assert(result.ids.includes('library:'+name),name);
+      for(const name of ['workshop.board','workshop.facility','workshop.browser','museo.painting','museo.portal','museo.info','museo.case','museo.pedestal','museo.light','museo.frame'])assert(result.ids.includes('library:'+name),name);
       for(const name of ['museo.panorama','conveyor.straight','warehouse.scanner'])assert(!result.ids.includes('library:'+name),name);
+      for(const [id,count] of [['case',12],['pedestal',4],['frame',5]]){
+        const pieces=await browser.call(async kind=>{
+          const e=context.editor;
+          await e.placeResource(e.resourceBrowser.resources.find(r=>r.id==='library:museo.'+kind));
+          const group=e.document.studio.groups.find(g=>g.members.includes(e.selected.userData.editorId));
+          const objects=group.members.map(key=>e.document.getObject(key)).filter(Boolean);
+          if(kind==='case' && objects.filter(o=>e.document.getBehaviors(o).some(v=>v.type==='surfaceMaterial'&&v.opacity===.12)).length!==3)
+            throw Error('Faltan vidrios de la vitrina');
+          return objects.length;
+        },id);
+        assert.equal(pieces,count,id);
+      }
       const info=await browser.call(async()=>{
         const e=context.editor;
         await e.placeResource(e.resourceBrowser.resources.find(item=>item.id==='library:museo.info'));

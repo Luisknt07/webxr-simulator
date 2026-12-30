@@ -137,6 +137,7 @@ async function openRooms(id){
   if(!access){openAccess('rooms');return;}
   const target=demoPlayURL(access,id);target.searchParams.set('panel','rooms');
   if(id===PUBLIC_SCENE_ID && ctx?.hallModules?.profile)target.searchParams.set('lobby',ctx.hallModules.profile.id);
+  if(ctx?.hallModules?.project?.id==='museo')target.searchParams.set('museum','1');
   window.location.assign(target.href);
 }
 byId('rooms-access').addEventListener('click',()=>openRooms(activeBrowser?.context.publicSceneId || PUBLIC_SCENE_ID));

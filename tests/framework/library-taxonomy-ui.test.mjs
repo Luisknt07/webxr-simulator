@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import {resourceSector} from '../../packages/tools/editor/src/SectorLibrary.js';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url),THREE=require('three'),catalog=require('../../modules/logistica-industrial/contracts/resourceCatalog.js'),knowledge=require('../../modules/logistica-industrial/documentation/index.cjs'),taxonomy=catalog.libraryTaxonomy;
 class Element{
@@ -13,14 +14,18 @@ class Element{
 const source=fs.readFileSync(new URL('../../packages/tools/editor/src/ResourceBrowser.js',import.meta.url),'utf8').replace(/^import .*;\r?\n/gm,'').replace('export default class ResourceBrowser','class ResourceBrowser');
 function fixture(options={}){
  const stored=new Map(),calls={placed:[],docs:[],messages:[],built:0,previews:0,cleaned:0,thumbs:[]},library={instantiate(){calls.built++;return Promise.resolve(new THREE.Group());},preview(){calls.previews++;return Promise.resolve(()=>calls.cleaned++);},previewModel(){calls.previews++;},cancelPreview(){}},thumbnails={library,reset(){},attach(entry){calls.thumbs.push(entry);}};
- const Browser=new Function('THREE','catalog','createIndustrialPrefab','document','window',source+'\nreturn ResourceBrowser;')(THREE,catalog,()=>{calls.built++;return new THREE.Group();},{createElement:tag=>new Element(tag)},{localStorage:{getItem:key=>stored.get(key)||null,setItem:(key,value)=>stored.set(key,value)}});
+ const Browser=new Function('resourceSector','THREE','catalog','createIndustrialPrefab','document','window',source+'\nreturn ResourceBrowser;')(resourceSector,THREE,catalog,()=>{calls.built++;return new THREE.Group();},{createElement:tag=>new Element(tag)},{localStorage:{getItem:key=>stored.get(key)||null,setItem:(key,value)=>stored.set(key,value)}});
  const browser=new Browser({host:new Element('section'),library,thumbnails,onPlace:r=>calls.placed.push(r),onDocumentation:value=>calls.docs.push(value),onMessage:text=>calls.messages.push(text),...options});browser.setActive(true);browser.setProject({id:'test-library'});browser.render();return{browser,calls,thumbnails};
 }
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 
 test('all source articles resolve to a native reference or an explicitly noninsertable concept without loading the full document',()=>{
  const native=taxonomy.decorate(catalog.RESOURCES),pending=taxonomy.pendingResources(native),articles=knowledge.entries,ids=new Set(catalog.RESOURCES.map(r=>r.id)),equipment=require('../../modules/logistica-industrial/functions/equipamiento/schema/equipmentCatalog.cjs');
- assert.equal(ids.size,372,'The 135 native resources and 237 catalogue entries each keep a distinct identity.');
+ assert.equal(ids.size,376,'The 139 native resources and 237 catalogue entries each keep a distinct identity.');
+ for(const kind of ['case','pedestal','frame','light']){
+   const resource=catalog.RESOURCES.find(r=>r.id==='library:museo.'+kind);
+   assert(resource.action);assert.equal(resourceSector(resource),'');
+ }
  assert.equal(ids.size,catalog.LEGACY_RESOURCES.length+equipment.DEFINITIONS.length);assert.equal(native.filter(r=>r.id.startsWith('catalogue:')).length,equipment.DEFINITIONS.length);assert.equal(ids.size,catalog.RESOURCES.length,'Canonical additions never duplicate existing resource identities.');assert.equal(articles.length,198);assert.equal(taxonomy.GROUPS.filter(g=>g.moduleId===taxonomy.MODULE_ID).length,13);assert.equal(pending.length,0,'All original equipment concepts now resolve to a registered native/workspace capability.');
  for(const article of articles){const exact=native.filter(r=>r.documentationLinks.some(l=>l.articleId===article.id&&l.relation==='exact')&&r.action&&r.status==='functional'),concept=pending.find(r=>r.articleId===article.id);assert(exact.length||concept,article.id);if(concept){assert.equal(concept.action,null);assert.equal(concept.model,null);assert.equal(concept.status,'development');assert(concept.reason.includes('No hay'));assert.equal(concept.moduleId,'sector.logistics-industrial');}for(const link of article.resourceLinks)assert(ids.has(link.resourceId),link.resourceId);}
  for(const resource of native.concat(pending)){assert(taxonomy.memberships(resource).length);assert(taxonomy.GROUPS.some(group=>taxonomy.matchesPath(resource,'group:'+group.id)),resource.id);}

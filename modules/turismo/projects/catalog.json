@@ -2,7 +2,7 @@
   "sector": "sector.tourism",
   "name": "Turismo y patrimonio",
   "lobby": "turismo",
-  "summary": "Visitas, rutas 360° y escáner 3D",
+  "summary": "Museo Virtual, rutas 360° y escáner 3D",
   "tools": [
     "tours",
     "scanner"

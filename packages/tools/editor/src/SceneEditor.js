@@ -3190,6 +3190,7 @@ export default class SceneEditor {
       return;
     }
     if (action.type === 'template') return this.studioTools && this.studioTools.placeTemplate(action.template);
+    if (action.type === 'museumFurniture') return this.studioTools?.addMuseumFurniture(action.kind,resource.name);
     if (action.type === 'warehouseAssembly') return this.studioTools?.addWarehouseAssembly(action.sectionId);
     if (action.type === 'originalObjects' && action.resourceId === 'portal') return this.shell.openSceneCatalog('portals');
     if (action.type === 'originalObjects') return this.studioTools?.addOriginalObjects(action.resourceId);

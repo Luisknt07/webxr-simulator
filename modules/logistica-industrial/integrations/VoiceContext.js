@@ -19,6 +19,12 @@ export function createVoiceSnapshot(ctx = {}, supplied = {}) {
   const base = {projectId, roomId, sessionKey: projectId + ':' + roomId + ':' + (simulation && simulation.runSequence || ''), paused,
     running: !!(simulation && simulation.running), controls: 'Camina con W, A, S y D. Mira con el ratón. En el visor, usa el stick izquierdo para caminar y el derecho para girar. Abre Voz para escuchar o repetir la ayuda.',
     objective: 'Explora los equipos y consulta el contenido disponible.', content: 'SmartTwin permite explorar y practicar procesos con sistemas conectados.'};
+  if(ctx.museum && !editor?.active){
+    const {title,lastMessage}=ctx.museum.context();
+    return {...base,sessionKey:base.sessionKey+':'+ctx.museum.id,
+      objective:'Explora '+title+' y resuelve el reto de la sala.',content:lastMessage,
+      guidance:{key:ctx.museum.id,text:lastMessage},recommendation:'Consulta el atril del museo para ver la ficha de la obra.'};
+  }
   let definition;
   const templateId = project.librarySceneId || project.templateId || project.publicSceneId;
   try { if (templateId) definition = studyScene(templateId); } catch (_) { /* Other projects publish their own content. */ }

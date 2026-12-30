@@ -7,6 +7,7 @@ const mutateRoom=require('./room-mutations.cjs');
 const {ProjectAccess} = require('./project-access');
 const {createPracticeService}=require('./practice-service.cjs');
 const {normalizeAppearance,defaultHumanBase}=require('../../../packages/tools/collaboration/shared/avatar-appearance.cjs');
+const {groupRooms,validTour}=require('../../../packages/museography/catalog.mjs');
 const panoramaTour=require('../../../packages/project-model/shared/panorama-tour.cjs');
 const {normalizeCabPose}=require('../../../packages/tools/collaboration/shared/cab-pose.cjs');
 
@@ -285,6 +286,14 @@ class StudioService {
     return project;
   }
 
+  _museumState(payload) {
+    if(payload.museum===undefined)return;
+    const allowed=groupRooms(this.administration?.library.views()?.turismo,
+      this.administration?.featurePolicy()?.tour360!==false).map(room=>room.id);
+    if(payload.lobby!=='turismo'||!allowed.includes('lobby')||!validTour(payload.museum,allowed))
+      fail(400,'La sala del museo no está disponible.','museum_room_invalid');
+    payload.museum={id:payload.museum.id,era:payload.museum.era};
+  }
   _compatible(projectId, revision) {
     const latest = this.store.getProject(projectId);
     if (latest.revision !== revision) fail(409, 'El proyecto cambió desde este guardado. Abre su revisión original para reanudarlo.', 'checkpoint_incompatible');
@@ -668,6 +677,7 @@ class StudioService {
         if(practice)payload.practice=practice;
         if(payload.lobby!==undefined && (practice || sceneId!=='hall' || !this.modules.publicList().some(row=>row.lobby===payload.lobby && row.id===this.modules.association(project.id)?.id)))
           fail(400,'El módulo no corresponde a esta sala.');
+        this._museumState(payload);
         const state = object(payload);
         this.access.checkQuota(user.id, Buffer.byteLength(state));
         const roomId = randomUUID(), code = randomBytes(6).toString('hex').toUpperCase();
@@ -794,11 +804,15 @@ class StudioService {
           if(!plain(data.state))fail(400,'Se esperaba un objeto JSON.');
           const incoming = {...data.state};delete incoming.practice;
           if(member.role !== 'host') fail(403, 'Solo el anfitrión puede guardar el estado compartido.', 'host_required');
-          const {practice,lobby}=JSON.parse(room.state);
+          const {practice,lobby,museum}=JSON.parse(room.state);
           if(practice)incoming.practice=practice;
           // Host updates carry simulation deltas, not a new room identity.
           delete incoming.lobby;
           if(lobby)incoming.lobby=lobby;
+          if(museum){
+            incoming.museum ??= museum;
+            this._museumState(incoming);
+          }else delete incoming.museum;
           const state = object(incoming);
           this.db.exec('BEGIN IMMEDIATE');
           let sequence;

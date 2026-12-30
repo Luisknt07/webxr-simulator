@@ -47,6 +47,7 @@ export function publicFile(name,selected) {
   if(name==='cover.jpg')return has('sector.logistics-industrial');
   const scene=/^projects\/smarttwin\/(?:scenes|previews)\/([a-z0-9-]+)\.(?:json|png)$/.exec(name);
   if(scene && !['original-hall','catalog'].includes(scene[1]))return selected.some(row=>row.scenes.includes(scene[1]));
+  if(/^covers\/museo-[a-z]+\.webp$/.test(name))return has('sector.tourism');
   if(name==='covers/industria.webp')return has('sector.logistics-industrial');
   if(name==='covers/artes.png'||name==='covers/artes-paisaje.png')return has('sector.arts');
   if(name.startsWith('covers/'))return selected.some(row=>name==='covers/'+row.lobby+'.jpg'||name==='covers/lobby-'+row.lobby+'.webp');

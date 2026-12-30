@@ -1,0 +1,56 @@
+.museum-visit {
+  --museum-width: min(365px, calc(100vw - 108px));
+  position: fixed;
+  z-index: 28;
+  left: max(18px, env(safe-area-inset-left));
+  bottom: max(114px, calc(env(safe-area-inset-bottom) + 100px));
+  width: var(--museum-width);
+  color: #f8f5eb;
+  font: 15px/1.45 system-ui,sans-serif;
+  pointer-events: auto;
+}
+.museum-visit[hidden], .museum-visit [hidden] { display:none!important }
+.museum-visit :is(section,footer) {
+  border-radius: 16px;
+  background: linear-gradient(125deg,#193d42fa,#0b2029fa);
+  border: 1px solid #c8dcd954;
+  box-shadow: 0 8px 30px #05191c36;
+}
+.museum-visit :is(footer,header,section > div) { display:flex; align-items: center; gap:6px }
+.museum-visit footer { padding: 6px; width:fit-content; max-width:100%; box-sizing:border-box }
+.museum-visit button {
+  font: 600 14px/1.2 system-ui,sans-serif;
+  color:inherit;
+  background:#ffffff10;
+  border:1px solid #cfebe224;
+  border-radius:10px;
+  cursor:pointer;
+  min-height:44px;
+  padding:8px;
+  flex:auto;
+  touch-action:manipulation;
+}
+.museum-visit button.active { color:#172b30; background:#f7ce94 }
+.museum-visit button:hover,.museum-visit button:focus-visible { outline:2px solid #a5ecdb; outline-offset:-2px }
+.museum-visit :is(header,footer) button:not([data-museum=guide]) { font-size:21px; min-width:44px; flex:none }
+.museum-visit [data-museum=guide] { background:none; border:none; padding:4px 10px; font-size:16px; text-align:left }
+.museum-visit small { display:block; font:bold 11px system-ui,sans-serif; color:#f6ce95; letter-spacing:1px; margin-bottom:3px }
+.museum-visit section { margin-bottom:8px; padding:14px 17px; max-height:calc(100dvh - 294px); overflow:auto; overscroll-behavior:contain }
+.museum-visit header { justify-content:space-between }
+.museum-visit header button[data-museum=compact] { font-size:13px; min-width:95px; margin-left:auto }
+.museum-visit .compact :is(h2,em,p,div:last-child) { display:none }
+.museum-visit h2 { color:inherit; font: bold 25px/1.14 Georgia,serif; margin:5px 0 }
+.museum-visit em { color:#a8d8d2; font:500 13px system-ui,sans-serif }
+.museum-visit p { margin:12px 0; color:inherit }
+.museum-visit section > div { margin-top:7px; flex-wrap:wrap }
+@media (max-width:720px), (max-height:560px) {
+  .museum-visit { left:50%; transform:translateX(-50%); bottom:calc(210px + env(safe-area-inset-bottom)); width:min(350px,calc(100vw - 16px)); pointer-events:none; z-index:150 }
+  .museum-visit :is(footer,section) { pointer-events:auto }
+  .museum-visit footer { margin:auto; padding:4px }
+  .museum-visit section { max-height:calc(100dvh - 470px) }
+  .museum-visit [data-museum=guide] { font-size:14px }
+}
+@media (max-height:560px) {
+  .museum-visit { bottom:calc(70px + env(safe-area-inset-bottom)) }
+  .museum-visit section { max-height:calc(100dvh - 245px); padding:8px 14px }
+}

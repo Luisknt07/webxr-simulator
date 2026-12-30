@@ -118,6 +118,12 @@ export function mountLibraryManager(host,data,save){
       },'lm-delete');
     }else make(panel,'p','Esta biblioteca está vacía. Crea un proyecto o restaura el catálogo inicial.');
     const actions=make(panel,'div',undefined,'lm-row lm-actions');
+    const museum=data.defaults.find(p=>p.id==='museo');
+    if(museum && !rows.some(p=>p.id===museum.id)){
+      button(actions,'Añadir Museo Virtual',()=>{
+        rows.push(copy(museum));redraw(museum.id);
+      });
+    }
     button(actions,'Restaurar catálogo',()=>{
       if(confirm('¿Reemplazar la lista del módulo por el catálogo inicial? Pulsa Guardar cambios para aplicar.')){
         rows=copy(data.defaults);redraw(rows[0]?.id);
