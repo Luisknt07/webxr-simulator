@@ -778,45 +778,110 @@ body:has(.vehicle-navigation-display[data-expanded="true"]:not([hidden])) .publi
 .viewer-capture-pause [data-recording=true] .scene-capture-download{display:none}
 body:has(.viewer-capture-pause) :is(.scenario-gallery,.welcome-screen){padding-bottom:170px}
 
-/* Curated 3D visits keep the provider controls in a full-width viewport. */
+/* Full-screen visit with the same floating shortcuts as the 3D lobby. */
 .egypt-tour {
+  --edge:max(16px,env(safe-area-inset-right));
+  --left:max(12px,env(safe-area-inset-left));
+  --top:max(12px,env(safe-area-inset-top));
+  --bottom:max(12px,env(safe-area-inset-bottom));
+  --size:54px;
+  --gap:16px;
+  --mint:#8be9d6;
   position:fixed;inset:0;width:100%;height:100%;height:100dvh;max-width:none;max-height:none;
-  background:#071f27;color:#fff;border:none;margin:0;padding:0;box-sizing:border-box;
-  font:500 15px/1.35 "Segoe UI",system-ui,sans-serif;
+  background:#071f27;color:#f1fffd;border:none;margin:0;padding:0;overflow:hidden;
+  font:500 15px/1.4 "Segoe UI",system-ui,sans-serif;
 }
-.egypt-tour[open]{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto}
+.egypt-tour,.egypt-tour *{box-sizing:border-box}
+.egypt-tour [hidden]{display:none!important}
 .egypt-tour::backdrop{background:#071f27}
-.egypt-tour :is(header,footer){display:flex;gap:12px;align-items:center;padding:12px max(18px,env(safe-area-inset-right)) 12px max(18px,env(safe-area-inset-left))}
-.egypt-tour header{padding-top:max(12px,env(safe-area-inset-top));border-bottom:1px solid #416570}
-.egypt-tour :is(button,select){border:1px solid #527681;background:#113640;color:white;font:inherit;font-weight:600;min-height:44px;padding:8px 14px;border-radius:12px;cursor:pointer;white-space:nowrap;text-decoration:none;box-sizing:border-box}
-.egypt-tour select{min-width:0;flex:1;padding-right:24px;text-overflow:ellipsis}
-.egypt-tour section {position:relative;background:#0c2931;min-height:0}
-.egypt-tour section div {position:absolute;inset:42% auto auto 50%;transform:translateX(-50%);width:max-content;max-width:84%;padding:14px;border-radius:14px;background:#092932;z-index:1;text-align:center}
-.egypt-tour section div button{display:block;margin:10px auto 0}
+.egypt-tour section,.egypt-tour .visit-outside{position:absolute;inset:0}
 .egypt-tour iframe{display:block;width:100%;height:100%;border:0;background:#0c2931}
-.egypt-tour footer {padding-bottom:max(12px,env(safe-area-inset-bottom));border-top:1px solid #416570}
-.egypt-tour footer div {flex:1;min-width:0}
-.egypt-tour footer strong{color:#ffda97;font-size:14px}
-.egypt-tour footer span{display:block;color:#e3f5f6;margin:3px 0}
-.egypt-tour footer small{font-size:12px;color:#a7c3c8}
-.egypt-tour footer button:last-child{background:#87e7d1;color:#042529}
-.egypt-tour button:disabled{opacity:.45;cursor:default}
-.egypt-tour :is(button:enabled,select):hover{border-color:#91fee4;filter:brightness(1.13)}
-.egypt-tour :focus-visible{outline:3px solid #ffd88b;outline-offset:2px}
-@media(max-width:700px){
-  .egypt-tour :is(header,footer){gap:7px;padding-inline:9px}
-  .egypt-tour :is(button,select){padding:7px 10px;font-size:14px}
-  .egypt-tour footer{display:grid;grid-template-columns:minmax(0,1fr) auto auto;font-size:13px}
-  .egypt-tour footer div{display:contents}
-  .egypt-tour footer small{overflow-wrap:anywhere;text-wrap:balance}
-  .egypt-tour footer :is(strong,span){grid-column:1/-1;margin:0}
-  .egypt-tour footer strong{font-size:12px}
+.egypt-tour button{
+  display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;margin:0;padding:8px 12px;
+  font:600 14px/1.3 "Segoe UI",system-ui,sans-serif;cursor:pointer;color:inherit;
+  background:#143d48;border:1px solid #48767e;border-radius:12px;touch-action:manipulation;
 }
-@media(max-height:550px){
-  .egypt-tour header{padding-block:4px}
-  .egypt-tour footer{display:flex;padding-block:4px}
-  .egypt-tour footer div{display:block}
-  .egypt-tour footer :is(span,small){display:none}
-  .egypt-tour footer strong{font-size:12px}
-  .egypt-tour :is(button,select){min-height:36px;font-size:13px;padding:5px 7px}
+.egypt-tour button:disabled{opacity:.45;cursor:default}
+.egypt-tour .st-header-icon{
+  width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.75;
+  stroke-linecap:round;stroke-linejoin:round;flex:none;
+}
+.egypt-tour [role=status]{
+  position:absolute;inset:50% auto auto 50%;transform:translate(-50%,-50%);
+  width:max-content;max-width:calc(100% - 2 * (var(--edge) + var(--size) + 6px));
+  padding:14px;border-radius:14px;background:#092932;text-align:center;
+}
+.egypt-tour [role=status] button{margin:10px auto 0}
+.egypt-tour nav,.egypt-tour aside{
+  position:absolute;top:var(--top);bottom:var(--bottom);margin-block:auto;right:var(--edge);
+  height:fit-content;max-height:calc(100% - var(--top) - var(--bottom));
+}
+.egypt-tour nav{display:flex;flex-direction:column;gap:26px;padding-bottom:18px}
+.egypt-tour nav button{
+  position:relative;width:var(--size);height:var(--size);padding:0;
+  background:#0a303df2;color:#9ff4e7;border:1px solid #58d9cd;border-radius:50%;
+  box-shadow:0 0 0 3px #082d3b66,0 4px 16px #00172047;
+}
+.egypt-tour nav span{
+  position:absolute;top:calc(100% + 4px);color:#fff;white-space:nowrap;
+  font:650 12px/1.15 "Segoe UI",system-ui,sans-serif;text-shadow:0 1px 3px #001b27,0 1px 5px #001b27,0 0 4px #001b27;
+}
+.egypt-tour aside{
+  right:calc(var(--edge) + var(--size) + var(--gap));
+  width:min(360px,calc(100% - var(--left) - var(--edge) - var(--size) - var(--gap)));
+  max-height:min(548px,calc(100% - var(--top) - var(--bottom)));
+  display:flex;flex-direction:column;overflow:hidden;
+  background:#0b2b37fa;border:1px solid #50878c;border-radius:20px;
+  box-shadow:0 12px 42px #00172057;scrollbar-color:#4d898e #103440;scrollbar-width:thin;
+}
+.egypt-tour :is(header,footer){display:flex;align-items:center;flex:none;gap:10px}
+.egypt-tour header{padding:10px 10px 10px 18px;border-bottom:1px solid #365b65}
+.egypt-tour h2,.egypt-tour h3{color:inherit;font-size:18px;font-weight:700;line-height:1.22;margin:0}
+.egypt-tour header span{margin-left:auto;color:var(--mint);font-weight:600;font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.egypt-tour header button{width:44px;flex:none;font-size:25px;font-weight:400;border-radius:50%;border-color:transparent;background:transparent}
+.egypt-tour .visit-list,.egypt-tour article{overflow-y:auto;overscroll-behavior:contain;min-height:0}
+.egypt-tour .visit-list{padding:7px;scroll-padding:7px}
+.egypt-tour .visit-list button{
+  display:grid;grid-template-columns:58px minmax(0,1fr) auto;grid-template-rows:auto 1fr;
+  width:100%;padding:8px;gap:1px 12px;border-color:transparent;background:transparent;
+  text-align:left;align-items:start;
+}
+.egypt-tour .visit-list img{grid-row:1/3;width:100%;height:46px;border-radius:8px;object-fit:cover;align-self:center;background:#173d49}
+.egypt-tour .visit-list small{font-size:12px;color:#92d6d0;font-variant-numeric:tabular-nums}
+.egypt-tour .visit-list span{grid-area:2/2;white-space:normal;overflow-wrap:anywhere;text-wrap:pretty}
+.egypt-tour .visit-list [aria-current=true]{background:#174d50;border-color:#6cdcc7}
+.egypt-tour .visit-list [aria-current=true]::after{
+  content:'';grid-area:1/3/3/4;place-self:center;width:6px;height:12px;
+  border:solid var(--mint);border-width:0 2px 2px 0;transform:rotate(45deg);margin-right:6px;
+}
+.egypt-tour article{padding:18px;overflow-wrap:anywhere}
+.egypt-tour h3{font-size:21px;margin-bottom:5px;text-wrap:balance}
+.egypt-tour article strong{color:var(--mint);font-size:14px}
+.egypt-tour article p{margin:14px 0;line-height:1.55}
+.egypt-tour article small{display:block;color:#b4ced2;font-size:12px}
+.egypt-tour footer{border-top:1px solid #365b65;padding:12px}
+.egypt-tour footer button{flex:1;min-width:0}
+.egypt-tour footer .st-header-icon{width:18px;height:18px}
+.egypt-tour footer button:last-child .st-header-icon{transform:rotate(180deg)}
+@media(hover:hover){
+  .egypt-tour button:enabled:hover:where(:not([aria-expanded=true],[aria-current=true])){background:#205560;border-color:#7cd8ce}
+}
+.egypt-tour nav button[aria-expanded=true],.egypt-tour footer button:last-child:enabled{background:var(--mint);color:#042529;border-color:var(--mint)}
+.egypt-tour button:focus-visible{outline:3px solid #ffda84;outline-offset:2px}
+@media(max-width:600px),(max-height:500px){
+  .egypt-tour{--edge:max(10px,env(safe-area-inset-right));--left:max(8px,env(safe-area-inset-left));--size:44px;--gap:10px}
+  .egypt-tour nav{gap:22px}
+  .egypt-tour nav span{font-size:11px}
+  .egypt-tour nav .st-header-icon{width:20px;height:20px}
+  .egypt-tour aside{border-radius:16px}
+  .egypt-tour header{padding:4px 4px 4px 12px;gap:5px}
+  .egypt-tour h2{font-size:16px}
+  .egypt-tour .visit-list button{grid-template-columns:48px minmax(0,1fr) auto;gap:1px 8px;padding:6px}
+  .egypt-tour article{padding:12px}
+  .egypt-tour footer{padding:8px;gap:6px}
+  .egypt-tour footer button{padding:6px 4px;font-size:13px;gap:4px}
+}
+@media(max-height:360px){
+  .egypt-tour nav{gap:9px;padding-bottom:0}
+  .egypt-tour nav span{position:absolute;inset:auto;clip-path:inset(50%);height:1px;width:1px;overflow:hidden}
 }

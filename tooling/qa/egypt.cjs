@@ -49,6 +49,49 @@ async function run(live){
       },s));
       const ready='window.smartTwinViewer?.context.hallModules?.project?.id==="egipto" && document.body.classList.contains("ready")';
       const inside='document.querySelector(".egypt-tour")?.open';
+      const control=action=>ui('.egypt-tour [data-action='+action+']');
+      const panel='.egypt-tour aside';
+      const step=async next=>{
+        await control('guide');
+        await ui(panel+' footer button:'+(next?'last':'first')+'-child');
+      };
+      const checkPanels=async (item,suffix='')=>{
+        await b.evaluate('window.lastVisitFrame=document.querySelector(".egypt-tour iframe");true');
+        await control('scenes');
+        assert.deepEqual(await b.call(()=>{
+          const d=document.querySelector('.egypt-tour'),p=d.querySelector('aside');
+          const box=p.getBoundingClientRect(),active=p.querySelector('[aria-current=true]');
+          const list=p.querySelector('.visit-list');
+          if(list.scrollWidth>list.clientWidth || [...list.children].some(row=>row.scrollWidth>row.clientWidth))return [];
+          return [p.querySelectorAll('[data-visit]').length,active.dataset.visit,document.activeElement===active,
+            box.left>=0 && box.right<d.querySelector('nav').getBoundingClientRect().left && box.width<=361,
+            box.y>=0 && box.bottom<=innerHeight && p.scrollWidth===p.clientWidth,d.querySelector('section').inert];
+        }),[visits.length,item.id,true,true,true,true]);
+        if(live)await delay(700);
+        await b.screenshot('egipto-lista'+suffix);
+        if(!mobile){
+          for(const key of ['End','Escape']){
+            for(const type of ['keyDown','keyUp'])await b.send('Input.dispatchKeyEvent',{type,key,code:key,windowsVirtualKeyCode:key==='End'?35:27});
+            await delay(150);
+            if(key==='End')assert.equal(await b.evaluate('document.activeElement.dataset.visit'),visits.at(-1).id);
+          }
+          assert(await b.evaluate('document.querySelector(".egypt-tour aside").hidden && document.activeElement.dataset.action==="scenes"'));
+          await control('scenes');
+        }
+        await control('guide');
+        assert.equal(await b.evaluate('document.querySelector(".egypt-tour article h3").innerText'),item.title);
+        await b.screenshot('egipto-guia'+suffix);
+        await click(await b.call(()=>{
+          const box=document.querySelector('.egypt-tour aside').getBoundingClientRect();
+          const point=box.left>box.top?[box.left/2,innerHeight/2]:[innerWidth/2,box.top/2];
+          if(!document.elementFromPoint(...point).matches('.visit-outside'))throw Error('Sin área exterior para cerrar');
+          return point;
+        }));
+        assert(await b.evaluate('document.querySelector(".egypt-tour aside").hidden && window.lastVisitFrame===document.querySelector(".egypt-tour iframe") && !document.querySelector(".egypt-tour section").inert'));
+        await control('scenes');
+        await ui(panel+' [data-visit="'+item.id+'"]');
+        assert(await b.evaluate('window.lastVisitFrame===document.querySelector(".egypt-tour iframe") && document.querySelector(".egypt-tour aside").hidden'));
+      };
       const frame=async item=>{
         await wait(inside);
         assert.equal(await b.evaluate('smartTwinViewer.context.publicDialogOpen'),true);
@@ -56,10 +99,12 @@ async function run(live){
           const d=document.querySelector('.egypt-tour');
           const box=d.querySelector('iframe').getBoundingClientRect();
           const iframe=d.querySelector('iframe');
-          return [iframe.src,d.querySelector('select').value,d.querySelectorAll('iframe').length,
+          const nav=d.querySelector('nav').getBoundingClientRect();
+          if(!d.querySelector('aside').hidden||d.querySelector('select')||nav.width>60||nav.right>innerWidth||nav.bottom>innerHeight)return [];
+          return [iframe.src,d.querySelector('nav [data-action=guide]').title,d.querySelectorAll('iframe').length,
             d.querySelectorAll('a').length,[...iframe.sandbox].filter(s=>/^allow-(popups|top-navigation)/.test(s)),
-            box.width>=innerWidth-1 && box.height>innerHeight*.55,d.scrollWidth<=innerWidth,location.hash];
-        }),[item.embed,item.id,1,0,[],true,true,'#demostracion/turismo/egipto']);
+            box.width>=innerWidth-1 && box.height>=innerHeight-1,d.scrollWidth<=innerWidth,location.hash];
+        }),[item.embed,'Guía de '+item.title,1,0,[],true,true,'#demostracion/turismo/egipto']);
         if(live){
           await wait('!document.querySelector(".egypt-tour [role=status]")',27000);
           // The cross-origin load event precedes the first rendered panorama.
@@ -87,13 +132,17 @@ async function run(live){
       await wait(ready,65000);
       assert.equal(await b.evaluate('location.hash'),'#demostracion/turismo/egipto');
       for(const [i,item] of visits.entries()){
-        if(i)await ui('.egypt-tour footer button:last-child');
+        if(i===3){
+          await control('scenes');
+          await ui(panel+' [data-visit="'+item.id+'"]');
+        }else if(i)await step(true);
         await frame(item);
+        if(i===3)await checkPanels(item);
       }
       assert(await b.evaluate('document.querySelector(".egypt-tour footer button:last-child").disabled'));
-      await ui('.egypt-tour footer button:first-of-type');
+      await step(false);
       assert.equal(await b.evaluate('document.querySelector(".egypt-tour iframe").src'),visits.at(-2).embed);
-      await ui('.egypt-tour header button');
+      await control('back');
       await wait('!document.querySelector(".egypt-tour") && !smartTwinViewer.context.publicDialogOpen');
       await delay(600);
       await b.screenshot('egipto-recepcion');
@@ -114,7 +163,7 @@ async function run(live){
       }));
       await wait(inside,4500);
       assert.equal(await b.evaluate('document.querySelector(".egypt-tour iframe").src'),visits[0].embed);
-      await ui('.egypt-tour header button');
+      await control('back');
       await size(true);
       await b.send('Page.reload',{ignoreCache:true});
       await delay(500);
@@ -124,24 +173,31 @@ async function run(live){
       await ui('.egypt-levels');
       await ui('[data-level=egipto-menna]');
       await frame(visits[3]);
+      await checkPanels(visits[3],'-movil');
+      for(const [width,height] of [[320,658],[844,390]]){
+        await b.send('Emulation.setDeviceMetricsOverride',{width,height,mobile:true,deviceScaleFactor:1});
+        await delay(400);
+        await checkPanels(visits[3],'-'+width);
+      }
+      await size(true);
       // Retry a failed switch inside the same dialog after connectivity returns.
       const connection=offline=>b.send('Network.emulateNetworkConditions',{
         offline,latency:0,downloadThroughput:-1,uploadThroughput:-1
       });
       await connection(true);
       await wait('!navigator.onLine',4000);
-      await ui('.egypt-tour footer button:first-of-type');
+      await step(false);
       assert(await b.evaluate('!document.querySelector(".egypt-tour :is(iframe,a)") && !!document.querySelector(".egypt-tour [role=status] button")'));
       await connection(false);
       await wait('navigator.onLine',4000);
       await ui('.egypt-tour [role=status] button');
       await frame(visits[2]);
-      await ui('.egypt-tour header button');
+      await control('back');
       await wait('!document.querySelector(".egypt-tour") && !smartTwinViewer.context.publicDialogOpen');
       assert.equal(await b.evaluate('smartTwinViewer.getStats().frameErrors'),0);
     });
     assert.deepEqual(report.exceptions,[]);
-    console.log('OK · Biblioteca, 13 recorridos, portal, regreso, recarga, control táctil y reconexión interna');
+    console.log('OK · Biblioteca, 13 recorridos, paneles plegables, teclado, portal, regreso, recarga, control táctil y reconexión interna');
   }catch(error){
     console.error(report.exceptions.slice(-2),report.consoleErrors.slice(-2),report.screenshots.slice(-2));
     throw error;
