@@ -75,7 +75,8 @@ En Industria, pulsa la maqueta de carga para entrar en la bodega o usa el portal
 
 ### Galerías de Turismo
 
-- En [Egipto monumental](https://luisknt07.github.io/webxr-simulator/#demostracion/turismo/egipto) las trece visitas se distribuyen en dos galerías. Al entrar, gira hacia la derecha para ver las seis de **Arte y arquitectura**. Detrás de ti encontrarás las siete de **Monumentos y tumbas**. Pulsa la foto, la maqueta o su rótulo para empezar la visita. Las maquetas llevan a la Gran Pirámide, Abu Simbel y la tumba de Menna.
+- En [Egipto monumental](https://luisknt07.github.io/webxr-simulator/#demostracion/turismo/egipto) las trece visitas se distribuyen en dos galerías de dos filas cada una. Al entrar, gira hacia la derecha para ver las seis de **Arte y arquitectura**. Detrás de ti encontrarás las siete de **Monumentos y tumbas**. Pulsa la foto, la maqueta o su rótulo para empezar la visita. Las maquetas llevan a la Gran Pirámide, Abu Simbel y la tumba de Menna.
+- Frente a la entrada verás la **Sala de vídeo**. A su izquierda están la **Pizarra** y la mesa de **Medición**. Pulsa el botón **+** de cada estación para desplegar la ayuda. En la mesa puedes tomar el metro amarillo, marcar dos puntos y contrastar la distancia con la regla de 100 cm.
 - **Visitas** enumera los destinos. Los números de las fotos coinciden con los del selector dentro del recorrido. Las fotos y las maquetas se ajustan a los permisos y las misiones. Si se ocultan niveles, los demás se redistribuyen.
 - El visor abre cada recorrido dentro del simulador. La visita necesita conexión con el proveedor y se realiza fuera de la sesión inmersiva. **Volver** cierra el recorrido y conserva la posición en la sala.
 - En el museo, las tres puertas azules y la galería de la pared trasera ofrecen los demás destinos habilitados. Tanto la puerta como su ficha lateral permiten entrar. Cada cambio de sala actualiza los accesos.

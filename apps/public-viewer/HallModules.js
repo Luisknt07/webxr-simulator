@@ -108,9 +108,10 @@ export function mountHallModules(browser,options){
     }
     const stop=museum?.id;
     museum?.dispose();museum=null;
+    const hall=egypt()?egyptHall(visits()):null;
+    options.placeStations(hall?.profile.studioWall);
     if(profile?.id==='turismo' && project?.id==='museo' && museumRooms().length)startMuseum(stop);
-    else if(egypt()){
-      const hall=egyptHall(visits());
+    else if(hall){
       portals.set(hall.profile,hall.slots);
     }else if(profile?.id==='turismo' && project?.id==='tour360' && !local){
       // Keep the three panoramic spheres. Only the other authorised 3D

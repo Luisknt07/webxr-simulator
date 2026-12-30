@@ -204,7 +204,7 @@ async function run(live){
       assert.equal(await b.evaluate('smartTwinViewer.getStats().frameErrors'),0);
     });
     assert.deepEqual(report.exceptions,[]);
-    if(process.argv.includes('--gallery'))return console.log('OK · Trece portales con foto, tres maquetas y regreso al lobby');
+    if(process.argv.includes('--gallery'))return console.log('OK · Dos filas por pared, trece visitas, tres maquetas, vídeo, pizarra, metro y cambio a Artes');
     console.log('OK · Biblioteca, 13 recorridos, paneles plegables, teclado, portal, regreso, recarga, control táctil y reconexión interna');
   }catch(error){
     console.error(report.exceptions.slice(-2),report.consoleErrors.slice(-2),report.screenshots.slice(-2));
@@ -217,12 +217,12 @@ async function checkGallery({b,wait,inside,control,click,size}){
   assert.deepEqual(await b.evaluate(state+'.filter(o=>o.userData.preview).map(o=>o.userData.portalId).sort()'),
     visits.map(v=>v.id).sort());
   await b.screenshot('egipto-recibidor');
-  const pose=async(x,z,yaw,name)=>{
-    await b.call(([x,z,yaw])=>{
+  const pose=async(x,z,yaw,name,pitch=0)=>{
+    await b.call(([x,z,yaw,pitch])=>{
       const c=smartTwinViewer.context;
       c.cameraRig.position.set(x,0,z);
-      c.camera.rotation.set(0,yaw,0,'YXZ');c.resetCollisionPose();
-    },[x,z,yaw]);
+      c.camera.rotation.set(pitch,yaw,0,'YXZ');c.resetCollisionPose();
+    },[x,z,yaw,pitch]);
     await delay(490);
     if(name)await b.screenshot('egipto-'+name);
   };
@@ -248,13 +248,49 @@ async function checkGallery({b,wait,inside,control,click,size}){
     const photos=meshes.filter(m=>m.userData.portalId);
     const back=photos.filter(m=>m.position.z>6 && m.rotation.y===Math.PI);
     const side=photos.filter(m=>m.position.x>7.9 && m.rotation.y===-Math.PI/2);
-    return [back.length,side.length,meshes.some(m=>m.name.startsWith('door'))];
-  }),[7,6,false]);
-  await pose(.68,1.65,Math.PI,'pared');
+    const counts=list=>[list.filter(m=>m.position.y>1.65).length,list.filter(m=>m.position.y<1.65).length];
+    return [counts(back),counts(side),meshes.some(m=>m.name.startsWith('door'))];
+  }),[[4,3],[3,3],false]);
+  const panelAction=async(title,action=false)=>{
+    await click(await b.call((title,action)=>{
+      const c=smartTwinViewer.context,face=c.editorRoots.hall.getObjectByName('Información · '+title);
+      if(!face?.visible)throw Error('Guía fuera de vista '+title);
+      const v=c.camera.position.clone().set(action ? .23 : 0,action ? -.29 : 0,0);
+      const q=face.localToWorld(v).project(c.camera);
+      return [(q.x+1)*innerWidth/2,(1-q.y)*innerHeight/2];
+    },title,action));
+  };
+  assert.deepEqual(await b.call(()=>{
+    const c=smartTwinViewer.context,root=c.editorRoots.hall;
+    const panels=c.workshop.view.nodes;
+    const web=panels.get('surface:browser:custom-museum-web').node;
+    const board=panels.get('surface:board:custom-museum-board');
+    const width=n=>Math.round(240*n.getWorldScale(c.camera.position.clone()).x);
+    const mat=root.getObjectByName('Pavimento · monumentos');
+    const {width:w,height:h}=mat.geometry.parameters;
+    return [width(web),width(board.node),!!board.bench,
+      mat.position.x-w/2<-5.36 && mat.position.x+w/2>2.93 && mat.position.z-h/2<4.36];
+  }),[418,264,true,true]);
+  await pose(-1.37,-3.27,0,'acceso',.055);
+  await panelAction('Monitor de vídeo');
+  await wait('smartTwinViewer.context.editorRoots.hall.getObjectByName("Información · Monitor de vídeo").userData.guideActions.includes("Usar monitor")',3000);
+  await pose(-.58,-4.9,Math.PI/2,'taller',.01);
+  await pose(-1.65,-3.62,Math.PI/2,'mesa',-.18);
+  await panelAction('Usar el metro');
+  await panelAction('Usar el metro',true);
+  await wait('smartTwinViewer.context.workshop.mode==="distance"',3000);
+  await b.evaluate('smartTwinViewer.context.workshop.setMode("select")');
+  await pose(.52,2.72,Math.PI,'piso',-.44);
+  await pose(.52,1.65,Math.PI,'pared');
   for(const id of ['piramide','meresanj','menna','wahty','mehu','hermanos','abu-simbel'])await enter(id);
   await pose(3.45,-1.71,-Math.PI/2,'galeria');
   for(const id of ['tutankamon','abu-serga','copto','muhammad-ali','alfath','gayer-anderson'])await enter(id);
-  await pose(-1.86,-4.5,0,'acceso');
+  await pose(-1.67,-5.62,Math.PI/2,'pizarra',-.1);
+  await pose(-1.42,-5.62,Math.PI/2,null,.17);
+  await panelAction('Pizarra');
+  await panelAction('Pizarra',true);
+  await wait('smartTwinViewer.context.workshop.mode==="draw"',3000);
+  await b.evaluate('smartTwinViewer.context.workshop.setMode("select")');
   await pose(-2.8,2.92,Math.PI/2,'acceso-oeste');
   await pose(3.65,4.15,-2.6,'acceso-sur');
   await enter('piramide');
@@ -263,8 +299,17 @@ async function checkGallery({b,wait,inside,control,click,size}){
     await enter(id,true);
   }
   await size(true);
-  await pose(.68,3.52,Math.PI,'portal-tactil');
+  await pose(-3.725,2.35,Math.PI,'portal-tactil');
   await enter('wahty');
+  await b.evaluate('smartTwinViewer.context.hallModules.select("artes")');
+  await wait('smartTwinViewer.context.hallModules.profile.id==="artes"');
+  await delay(500);
+  assert.deepEqual(await b.call(()=>{
+    const c=smartTwinViewer.context,nodes=c.workshop.view.nodes;
+    const width=id=>Math.round(240*nodes.get('surface:'+id).node.getWorldScale(c.camera.position.clone()).x);
+    return [width('browser:custom-museum-web'),width('board:custom-museum-board'),
+      !!c.editorRoots.hall.getObjectByName('Pavimento · monumentos')];
+  }),[212,240,false]);
   assert.equal(await b.evaluate('smartTwinViewer.getStats().frameErrors'),0);
 }
 if(require.main===module)run(process.argv.includes('--live')).catch(error=>{console.error(error.stack);process.exitCode=1;});

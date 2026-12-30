@@ -335,7 +335,10 @@ function mountMuseumTools(browser, stations, options) {
   });
   const clearMessages = () => messages.splice(0).forEach(message => message.dispose());
   browser.onDispose(clearMessages);
-  const panels = stations.filter(s => s.behavior).map(({objectId,position,yaw,behavior}) => {
+  const mounts = stations.filter(s=>s.behavior).map(station=>({
+    station, position:station.position, width:station.behavior.width
+  }));
+  const panels = mounts.map(({station:{objectId,position,yaw,behavior}}) => {
     const anchor = new THREE.Group();
     anchor.name = behavior.title;
     anchor.position.fromArray(position);
@@ -404,6 +407,24 @@ function mountMuseumTools(browser, stations, options) {
     if (ctx.room >= 4 && workshop.view.nodes.get(boardId)?.bar.mode !== 'open') bringBoard();
   };
   return {
+    // Keep focus, the shared workshop and the rendered surface on the same
+    // mount. Restore the original pose when switching projects in this scene.
+    placeStations(layout) {
+      let changed=false;
+      mounts.forEach(({station,position,width},i)=>{
+        const mount=layout?.[station.id];
+        const target=mount?.position||position, span=mount?.width||width;
+        if(station.position===target && station.behavior.width===span)return;
+        station.position=target;
+        station.behavior.width=span;
+        panels[i].position.fromArray(target);
+        changed=true;
+      });
+      if(changed){
+        editor.changeVersion=(editor.changeVersion||0)+1;
+        workshop.syncProjectSurfaces();
+      }
+    },
     enter(state) {
       if (!ctx.room && !options.empty) for (const node of signs) {
         for (const config of node.userData.editorDefaultBehaviors) {
@@ -885,7 +906,7 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
     tools = mountMuseumTools(browser, stations, {notice,close,openRooms,project:snapshot.project,empty:local?.base==='empty'});
     enter(0);
     const modules=mountHallModules(browser,{
-      initial:profile,local,travel,controls,stations,notice,go,names,openRooms,openPhotos,visitInterior,openCloud,
+      initial:profile,local,travel,controls,stations,placeStations:tools.placeStations,notice,go,names,openRooms,openPhotos,visitInterior,openCloud,
       blocked:()=>stopped||loading||!!scan,pose:()=>pose(0)
     });
     if(modules.profile)pose(0);

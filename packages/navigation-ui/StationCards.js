@@ -43,8 +43,10 @@ export function originalGuide(ctx,hall,meet){
 
 function monitorCards(ctx,meet,profile,slots=[]){
   const video=slots.find(item=>item?.tool==='web');
+  const studio=profile?.studioWall;
   return [
-    {title:video?.title||'Monitor de vídeo',position:[.06,2.71,-6.98],range:3.35,
+    {title:video?.title||'Monitor de vídeo',position:studio?[-2.48,.43,-6.82]:[.06,2.71,-6.98],range:studio?4.3:3.35,
+      ...(studio?{folded:true,width:.78,foldedWidth:1.05}:{}),
       text:profile?.guide?.web||'Selecciona el monitor para reproducir el vídeo. Usa los controles del reproductor para pausar o avanzar.',
       enabled:()=>!!panel(ctx,'browser','web'),label:'Usar monitor',run:()=>use(ctx,'web')},
     {title:'Pantalla compartida',position:[-4.77,1.76,-2.91],range:3.95,
@@ -61,11 +63,16 @@ export function stationCards(ctx,profile,slots,mounts,activate,meet,welcome,targ
     label:profile.museum?'Ver ficha':'Sala grupal',run:profile.inspect||meet});
   const board=slots.find(item=>item?.tool==='board');
   cards.push({title:board?.title||'Pizarra',text:profile.guide.board||'Elige un color y dibuja sobre la cuadrícula. Deshaz un trazo o usa el borrador para corregirlo.',
-    position:[-3.84,2.87,-5.59],range:3.55,label:'Dibujar',run:()=>use(ctx,'board'),
+    position:profile.studioWall?[-3.89,3.02,-5.62]:[-3.84,2.87,-5.59],
+    ...(profile.studioWall?{folded:true,width:.84,foldedWidth:.94}:{}),range:3.55,label:'Dibujar',run:()=>use(ctx,'board'),
     enabled:()=>workshop(ctx)?.sketchEnabled&&!!panel(ctx,'board','board')});
   const measure=slots.find(item=>item?.tool==='measure');
   if(measure)cards.push({title:measure.title,text:profile.guide[measure.id],position:[-3.78,1.7,-3.24],
     range:2.45,label:'Medir',run:()=>activate(measure.id),enabled:()=>!!workshop(ctx)?.meterEnabled});
+  if(profile.studioWall)cards.push({title:'Usar el metro',position:[-3.86,1.64,-3.62],
+    text:'Toma el metro de la mesa. Marca dos esquinas de una pieza y compara la distancia con la regla de 100 cm.',
+    range:2.85,width:.88,label:'Medir',folded:true,foldedWidth:.92,
+    run:()=>workshop(ctx).setMode('distance'),enabled:()=>!!workshop(ctx)?.meterEnabled && !!panel(ctx,'board','board')?.bench});
   if(profile.museum)return cards;
   mounts.forEach(([x,,z,bubble],i)=>{
     if(bubble)return;

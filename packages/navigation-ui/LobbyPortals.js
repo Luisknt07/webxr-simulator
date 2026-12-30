@@ -131,7 +131,7 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
       if(!door)return;
       const item=layout.doors[i];
       if(!item){
-        if(i!==2 || !next.gallery?.wideRear)veneer=sealRecess(root,i,veneer,next.gallery);
+        if(!(i===0 && next.studioWall || i===2 && next.gallery?.wideRear))veneer=sealRecess(root,i,veneer,next.gallery);
         const before=door.visible;
         door.visible=false;
         restore.push(()=>door.visible=before);

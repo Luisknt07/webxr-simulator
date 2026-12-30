@@ -36,7 +36,7 @@ export function floatingGuide(ctx,root,entries){
     const button=(x,y,width,height,text,run,primary=false)=>{
       spatial.round(g,x,y,width,height,18,primary?'#97ecda':'#304760');
       g.fillStyle=primary?'#092738':'#f3ffff';
-      g.textAlign='center';g.textBaseline='middle';g.font='650 42px system-ui';
+      g.textAlign='center';g.textBaseline='middle';g.font=folded && entry.foldedWidth?'650 65px system-ui':'650 42px system-ui';
       g.fillText(text,x+width/2,y+height/2,width-28);
       actions.push({x,y,width,height,run,text});
     };
@@ -89,7 +89,8 @@ export function floatingGuide(ctx,root,entries){
       if(painted!==current)draw(current);
       mesh.lookAt(eye);
       const fit=ctx.vrMode?1:Math.min(1,ctx.camera.aspect*1.25);
-      const width=Math.min((entry.width||1.05)*(folded ? .64 : large ? 1.38 : 1),distance*fit*(large?1.17:.88));
+      const base=entry.width||1.05;
+      const width=Math.min(folded?(entry.foldedWidth||base*.64):large?base*1.38:base,distance*fit*(large?1.17:.88));
       mesh.scale.set(width,folded?width*194/704:width,1);
       mesh.material.opacity=Math.min(1,(range-distance)/.32,(distance-.56)/.24);
       mesh.visible=mesh.material.opacity>.08;

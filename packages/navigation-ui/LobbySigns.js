@@ -80,6 +80,57 @@ function signature(profile){
   });
 }
 
+// The two walls meet at the same height. The workshop owns the actual
+// display, board, measuring tools and controls in front of these fittings.
+function studioWalls(surface,layout,accent){
+  const web=layout.web,board=layout.board;
+  const title=(g,x,y,text,width,size)=>{
+    g.save();g.textAlign='center';g.shadowColor='#25170d';g.shadowBlur=9;g.shadowOffsetY=4;
+    type(g,text,x,y,size,width,'#fff7e6',700);g.restore();
+  };
+  const video=texture(1280,1024,g=>{
+    timber(g,1280,1024,24);
+    const x=640,y=1024-web.position[1]*1024/4.28;
+    const w=web.width*1280/5.52,h=web.width*9/16*1024/4.28;
+    g.save();g.shadowColor='#110d09';g.shadowBlur=40;g.shadowOffsetY=14;
+    spatial.round(g,x-w/2-27,y-h/2-27,w+54,h+54,45,'#161d26');
+    g.restore();
+    spatial.round(g,x-w/2-17,y-h/2-17,w+34,h+34,38,accent);
+    spatial.round(g,x-w/2-13,y-h/2-13,w+26,h+26,35,'#0d1925');
+    title(g,676,132,'Sala de vídeo',806,78);
+    g.fillStyle=accent;g.fill(new Path2D('M316 98L316 170L373 134Z'));
+    g.fillStyle='#1b232c';g.fillRect(0,989,1280,35);
+    g.fillStyle='#ffdfaf';g.fillRect(0,985,1280,4);
+  });
+  surface('Marco · sala de vídeo',video,5.52,4.28,-1.37,2.14,-7.082);
+  const wall=texture(1100,1024,g=>{
+    timber(g,1100,1024,24);
+    const bx=(7.18+board.position[2])*1100/4.60;
+    const mx=bx+(board.width/2+.68)*1100/4.60;
+    // In this wall's camera space the board is on the right.
+    const left=1100-mx,right=1100-bx;
+    title(g,right,149,'Pizarra',604,79);
+    title(g,left,149,'Medición',300,60);
+    spatial.round(g,right-337,333,674,632,21,'#152334');
+    spatial.round(g,left-134,333,268,487,21,'#152334');
+    // Use the same metre as the bench. One major tick every 25 cm.
+    const metre=1100/4.60;
+    g.save();g.translate(left,0);
+    g.fillStyle=accent;g.fillRect(-metre/2,376,metre,3);
+    for(let i=0;i<=20;i++)g.fillRect((i/20-.5)*metre-1,378,2,i%5?12:29);
+    g.textAlign='center';
+    type(g,'0',-115,430,24,42);type(g,'50',0,430,24,55);
+    type(g,'100 cm',90,430,24,82);
+    g.lineWidth=3;g.strokeStyle='#c7e3e5';
+    g.stroke(new Path2D('M-84 496H28L83 466H-29L-84 496V550H28L83 520V466M28 496V550'));
+    g.strokeStyle=accent;g.stroke(new Path2D('M-84 565V581M28 565V581M-84 573H28'));
+    g.restore();
+    g.fillStyle='#1b232c';g.fillRect(0,989,1100,35);
+    g.fillStyle='#ffdfaf';g.fillRect(0,985,1100,4);
+  });
+  surface('Taller · pizarra y medición',wall,4.60,4.28,-4.075,2.14,-4.88,Math.PI/2);
+}
+
 export function dressHall(root,profile,assets,face,mounts,publicView,model){
   const {accent}=profile;
   function surface(name,map,w,h,x,y,z,yaw=0,r=0){
@@ -89,6 +140,7 @@ export function dressHall(root,profile,assets,face,mounts,publicView,model){
   }
   // The monitor and the whiteboard remain usable on the left of the logo.
   surface('Identidad · '+profile.id,signature(profile),6.42,4.28,4.60,2.14,-7.13);
+  if(profile.studioWall)studioWalls(surface,profile.studioWall,accent);
   const west=Math.PI/2;
   // The ticker chassis and bird are baked into Hello. Wrap the whole recess.
   surface('Punto de encuentro',texture(768,960,g=>timber(g,768,960,17)),3.33,4.16,-5.04,2.08,-.85,west);

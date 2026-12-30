@@ -215,6 +215,10 @@ export function interior(root,profile,consoleFace,mounts,model){
   if(profile.museum)foliage(-4.84,6.02,1.18);
   else foliage(1.99,-6.48,1.18);
   // Give the slatted screens a solid edge, including the deep ticker recess.
+  if(profile.studioWall){
+    box(-4.15,2.14,-3.33,.13,4.28,1.50,base);
+    box(-1.37,2.14,-7.16,5.52,4.28,.14,base);
+  }
   box(-5.38,2.08,-.85,.66,4.16,3.32,base);
   box(4.60,2.14,-7.19,6.42,4.28,.10,wood);
   if(profile.id!=='artes'&&!profile.museum)box(8.21,2.06,-1.71,.2,4.12,10.24,base);
