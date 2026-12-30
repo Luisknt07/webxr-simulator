@@ -137,7 +137,13 @@ async function run(){
           .filter(e=>e.item.kind==='browser'&&e.active&&e.node.userData.browserPanel)
           .map(e=>[e.item.id,e.item.type,e.bar.mode])),
           [['surface:browser:custom-museum-web','youtube','open'],['surface:browser:custom-museum-presentation','presentation','open']]);
-        console.log('Monitores · '+id);
+        await b.until(()=>b.call(()=>{
+          const c=smartTwinViewer.context,profile=c.hallModules.profile;
+          const cover=c.editorRoots.hall.getObjectByName((['artes','turismo'].includes(profile.id)?'Mural · ':'Ventana · ')+profile.heading);
+          const board=c.workshop.view.nodes.get('surface:board:custom-museum-board');
+          return !!cover?.material.map.image?.naturalWidth&&board?.deck?.mode==='board';
+        }),'Mural y pizarra de '+id,10000);
+        console.log('Mural, pizarra y monitores · '+id);
         await cover(id);
       };
       await checkHall('artes',true);

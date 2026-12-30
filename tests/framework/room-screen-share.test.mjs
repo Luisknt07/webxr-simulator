@@ -12,6 +12,22 @@ function fixture(){
 test('screen capture starts inside the original action before HTTP and publishes separately from camera and microphone',async()=>{
  const f=fixture();assert.equal(f.calls.length,0);const pending=f.screen.toggle();assert.deepEqual(f.calls,['capture']);await pending;assert(f.screen.enabled);assert.equal(f.media.captureOptions.audio,false);assert.equal(f.media.publishedOptions.source,'screen_share');assert.equal(f.media.publishedOptions.simulcast,false);assert.equal(f.native.contentHint,'detail');assert.equal(f.screen.element(),f.track.element);assert(f.track.element.muted&&f.track.element.playsInline);assert(f.studio.room.voice.microphones.me.muted);await f.screen.stop();assert.equal(f.native.readyState,'ended');assert.equal(f.screen.element(),null);assert(f.calls.indexOf('native-stop')<f.calls.indexOf('unpublish'));assert.deepEqual(f.studio.room.voice.presentation.monitor.position,[0,1.76,-3.5]);
 });
+test('slides use the room grant, only publish the canvas and release the track on stop',async()=>{
+ const f=fixture(),calls=f.calls;
+ const canvas={captureStream(rate){assert.equal(rate,5);return {getVideoTracks:()=>[f.native]};},
+  getContext:()=>({save(){},resetTransform(){},drawImage(){},restore(){}})};
+ f.media.sdk.LocalVideoTrack=class{constructor(track){assert.equal(track,f.native);return f.track;}};
+ await f.screen.presentSlides(canvas,'surface:browser:custom-museum-presentation');
+ try{
+  assert(f.screen.enabled);assert.equal(f.screen.local.canvas,canvas);
+  assert.equal(calls.includes('capture'),false);
+  assert(calls.indexOf('screen-on')<calls.indexOf('publish'));
+  assert.equal(f.media.publishedOptions.source,'screen_share');
+  await assert.rejects(f.screen.presentSlides(canvas),/curso/);
+ }finally{await f.screen.stop();}
+ assert.equal(f.native.readyState,'ended');assert.equal(f.screen.element(),null);
+ assert(calls.includes('screen-off'));
+});
 test('unsupported devices, another presenter and a denied picker never reserve or publish a screen',async()=>{
  const f=fixture();f.media.options.navigator.userAgent='Android';await assert.rejects(f.screen.toggle());assert.equal(f.calls.length,0);f.media.options.navigator.userAgent='PC';f.studio.room.voice.presentation.presenterId='other';await assert.rejects(f.screen.toggle());assert.equal(f.calls.length,0);f.studio.room.voice.presentation.presenterId=null;f.media.sdk.createLocalScreenTracks=()=>Promise.reject(Object.assign(Error('cancelled'),{name:'NotAllowedError'}));await f.screen.toggle();assert.equal(f.calls.length,0);assert(!f.screen.enabled);assert(f.screen.error.includes('ninguna pantalla'));
 });

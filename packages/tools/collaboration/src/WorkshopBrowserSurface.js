@@ -458,6 +458,8 @@ export default class WorkshopBrowserSurface {
       addressPanel.bar && addressPanel.bar.mode !== 'open')) this.closeAddress();
     const projected = new Map();
     for (const [id, entry] of nodes) {
+      const web=entry.deck?.webEntry();
+      if(web && visibleHierarchy(entry.node))projected.set(web.item.id,web);
       if (entry.item.kind === 'browser' && embedded.has(entry.item.type) && entry.bar?.mode !== 'closed' &&
         !videos.has(id) && !entry.node.userData.browserPresentationActive && visibleHierarchy(entry.node)) projected.set(id, entry);
     }

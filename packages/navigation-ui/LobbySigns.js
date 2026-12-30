@@ -65,16 +65,22 @@ function crest(g,id,x,y,size,color){
   g.restore();
 }
 
-function signature(profile){
+function signature(profile,inset){
   return texture(1536,1024,g=>{
     timber(g,1536,1024,21);
     // The lettering is painted directly onto the architectural finish.
     g.textAlign='center';g.shadowColor='#0f0909';g.shadowBlur=12;g.shadowOffsetY=8;
-    crest(g,profile.id,768,172,147,'#fff6dc');
-    type(g,profile.heading,768,350,132,1340,'#fffaf1',650);
+    crest(g,profile.id,768,inset?115:172,inset?106:147,'#fff6dc');
+    type(g,profile.heading,768,inset?241:350,inset?100:132,1340,'#fffaf1',650);
     g.shadowOffsetY=3;
-    type(g,profile.subtitle,768,479,51,1370,'#fff3d9',500);
+    type(g,profile.subtitle,768,inset?342:479,inset?43:51,1370,'#fff3d9',500);
     g.shadowBlur=0;g.shadowOffsetY=0;
+    if(inset){
+      g.fillStyle='#231f22';g.fillRect(92,396,1352,422);
+      g.fillStyle='#ffe5b6';g.fillRect(98,402,1340,410);
+    }else{
+      g.fillStyle=profile.accent;g.fillRect(563,560,410,5);
+    }
     g.fillStyle='#201f24';g.fillRect(0,989,1536,35);
     g.fillStyle='#ffdfaf';g.fillRect(0,985,1536,4);
   });
@@ -109,7 +115,8 @@ function studioWalls(surface,layout,accent){
     const mx=bx+(board.width/2+.68)*1100/4.60;
     // In this wall's camera space the board is on the right.
     const left=1100-mx,right=1100-bx;
-    title(g,right,149,'Pizarra',604,79);
+    title(g,right,130,'Pizarra',604,74);
+    title(g,right,196,'Diapositivas   ·   Web   ·   Compartir',550,31);
     title(g,left,149,'Medición',300,60);
     spatial.round(g,right-337,333,674,632,21,'#152334');
     spatial.round(g,left-134,333,268,487,21,'#152334');
@@ -139,7 +146,21 @@ export function dressHall(root,profile,assets,face,mounts,publicView,model){
     mesh.name=name;mesh.position.set(x,y,z);mesh.rotation.y=yaw;root.add(mesh);return mesh;
   }
   // The monitor and the whiteboard remain usable on the left of the logo.
-  surface('Identidad · '+profile.id,signature(profile),6.42,4.28,4.60,2.14,-7.13);
+  const inset=profile.id==='artes'||profile.id==='turismo'||!!profile.gallery?.side.length;
+  const photo=profile.mural || (profile.id==='industria'
+    ? publicView?'cover.jpg':'modules/turismo/assets/smart-twin-cover.jpg'
+    : 'covers/'+profile.id+'.jpg');
+  function print(w,h,x,y,z,yaw){
+    const map=new THREE.TextureLoader().load(photo,tex=>{
+      const ratio=(tex.image.width/tex.image.height)/(w/h);
+      tex.repeat.set(Math.min(1,1/ratio),Math.min(1,ratio));
+      tex.offset.set((1-tex.repeat.x)/2,(1-tex.repeat.y)/2);
+    });
+    map.encoding=THREE.sRGBEncoding;map.anisotropy=4;
+    return surface('Mural · '+profile.heading,map,w,h,x,y,z,yaw);
+  }
+  surface('Identidad · '+profile.id,signature(profile,inset),6.42,4.28,4.60,2.14,-7.13);
+  if(inset)print(5.55,1.66,4.60,1.743,-7.115,0);
   if(profile.studioWall)studioWalls(surface,profile.studioWall,accent);
   const west=Math.PI/2;
   // The ticker chassis and bird are baked into Hello. Wrap the whole recess.
@@ -161,17 +182,15 @@ export function dressHall(root,profile,assets,face,mounts,publicView,model){
       g.fillStyle='#302a25';g.fillRect(0,0,512,192);
       g.fillStyle='#ffe4b8';g.fillRect(2,2,508,188);
     }),9.51,3.18,8.065,1.94,-1.71,-west);
-    const tourism=profile.id!=='industria' && !profile.mural;
-    const map=tourism?assets.pano5small:new THREE.TextureLoader().load(
-      profile.mural || (publicView?'cover.jpg':'modules/turismo/assets/smart-twin-cover.jpg'));
-    const view=surface('Ventana · '+profile.heading,map,9.37,3.05,8.045,1.94,-1.71,-west);
-    if(tourism)view.userData.sharedTexture=true;
-    else {map.encoding=THREE.sRGBEncoding;map.anisotropy=4;}
-    const uv=view.geometry.attributes.uv;
-    // The panorama's authored Y is inverted. Crop both views rather than stretching.
-    const center=profile.mural ? .57 : .5;
-    const scale=profile.mural ? .65 : tourism ? -.65 : .57;
-    for(let i=0;i<uv.count;i++)uv.setY(i,center+(uv.getY(i)-.5)*scale);
+    const tourism=profile.id==='turismo' && !profile.mural;
+    const view=tourism?surface('',assets.pano5small,9.37,3.05,8.045,1.94,-1.71,-west)
+      : print(9.37,3.05,8.045,1.94,-1.71,-west);
+    view.name='Ventana · '+profile.heading;
+    if(tourism){
+      view.userData.sharedTexture=true;
+      const uv=view.geometry.attributes.uv;
+      for(let i=0;i<uv.count;i++)uv.setY(i,.5-(uv.getY(i)-.5)*.65);
+    }
     for(const z of [-3.28,-.14]){
       const seam=new THREE.Mesh(new THREE.BoxBufferGeometry(.075,3.11,.046),new THREE.MeshBasicMaterial({color:0x191e25}));
       seam.position.set(8.024,1.94,z);root.add(seam);

@@ -214,6 +214,64 @@ export function interior(root,profile,consoleFace,mounts,model){
   foliage(7.27,-6.17,1.9);
   if(profile.museum)foliage(-4.84,6.02,1.18);
   else foliage(1.99,-6.48,1.18);
+  // Lounge against the name wall, outside the central exhibits and side aisle.
+  if(!profile.museum){
+    const linen=linear('#86b2af'),velvet=linear('#33636c'),oak=linear('#dcab77');
+    function sofa(x,z,yaw,seats){
+      const width=.74*seats+.32, c=Math.cos(yaw),s=Math.sin(yaw);
+      function cushion(dx,y,dz,w,h,d,r,tone,lean=0,roll=0){
+        const geo=new THREE.BoxBufferGeometry(w,h,d,6,6,6),{position,normal}=geo.attributes;
+        // Project the edge bands onto a rounded shell with continuous normals.
+        const core=new THREE.Vector3(w/2-r,h/2-r,d/2-r),low=core.clone().negate();
+        for(let j=0;j<position.count;j++){
+          v.fromBufferAttribute(position,j);
+          for(const axis of ['x','y','z']){
+            const limit=core[axis]+r;
+            if(Math.abs(v[axis])>limit*.2)v[axis]=Math.sign(v[axis])*(limit-1.5*(limit-Math.abs(v[axis]))/limit*r);
+            else v[axis]=0;
+          }
+          n.copy(v).clamp(low,core);
+          v.sub(n).normalize();
+          normal.setXYZ(j,v.x,v.y,v.z);
+          n.addScaledVector(v,r);position.setXYZ(j,n.x,n.y,n.z);
+        }
+        batch(geo,x+dx*c+dz*s,y,z-dx*s+dz*c,tone,new THREE.Euler(lean,yaw,roll,'YXZ'));
+      }
+      for(const sign of [-1,1]){
+        ground(x+sign*width*.21*c,z-sign*width*.21*s,.62);
+        const dx=sign*(width/2-.13);
+        for(const dz of [-.32,.32])round(x+dx*c+dz*s,z-dx*s+dz*c,.09,.026,.047,.17,oak);
+        cushion(dx,.436,0,.234,.47,.88,.08,velvet);
+      }
+      cushion(0,.197,0,width-.12,.09,.82,.042,oak);
+      cushion(0,.274,0,width,.14,.91,.064,velvet);
+      for(let i=0;i<seats;i++){
+        const dx=(i-(seats-1)/2)*(width-.48)/seats,b=(width-.48)/seats-.008;
+        cushion(dx,.408,.081,b,.16,.72,.076,linen);
+        cushion(dx,.614,-.29,b,.53,.229,.092,linen,-.16);
+      }
+      for(const sign of [-1,1])cushion(sign*(width/2-.475),.655,.004,.36,.36,.145,.069,
+        sign===1?brass:linear('#f9e6bf'),-.25,-.18*sign);
+    }
+    // The east gallery's marked walking strip starts at x=6.26 m.
+    sofa(4.02,-6.48,0,3);
+    sofa(5.47,-4.75,-1.81,2);
+    // Low nesting tables and a ceramic vase with a small spray of leaves.
+    for(const [x,z,r,h] of [[4.05,-5.02,.51,.39],[3.34,-4.58,.29,.305]]){
+      ground(x,z,r);
+      round(x,z,h/2,r*.64,r*.48,h,base);
+      round(x,z,h-.047,r*.91,r*.91,.018,brass);
+      round(x,z,h,r,r,.08,oak);
+    }
+    round(4.05,-5.02,.524,.095,.061,.19,linear('#f4e7cf'));
+    for(let i=0;i<7;i++){
+      const a=i*2.4;
+      const leaf=new THREE.SphereBufferGeometry(1,7,5);
+      leaf.scale(.041,.15,.019);
+      batch(leaf,4.05+.043*Math.sin(a),.675,-5.02+.043*Math.cos(a),linear(i%2?'#498967':'#83ba77'),
+        new THREE.Euler(.46+i*.084,a,0,'YXZ'));
+    }
+  }
   // Give the slatted screens a solid edge, including the deep ticker recess.
   if(profile.studioWall){
     box(-4.15,2.14,-3.33,.13,4.28,1.50,base);

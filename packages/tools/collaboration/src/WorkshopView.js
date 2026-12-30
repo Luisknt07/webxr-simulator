@@ -1,4 +1,5 @@
 import {createBench,placeBench,showBench} from './WorkshopBench.js';
+import WorkshopDeck from './WorkshopDeck.js';
 import SurfaceInk from './SurfaceInk.js';
 import {buildMeasure} from './WorkshopMeasure.js';
 import {instrument,paintStroke,rubMask,spatialStroke} from './SketchRender.js';
@@ -196,11 +197,12 @@ export default class WorkshopView{
   const grip = new spatialPanel.SpatialPanelGrip(frame);
   const authoredMonitor = item.kind === 'browser' && this.workshop.projectSurfaces?.has(item.id);
   const name = item.label || (item.kind === 'board' ? 'Pizarra' : 'Monitor web');
+  const convertible = item.id==='surface:board:custom-museum-board' && !!this.dom.createElementNS;
   let address = null;
   const planes = [surface,...boardTools.flatMap(tool=>tool.isGroup?tool.children:[tool])];
   if (authoredMonitor) {
    if (item.showAddress === true) address = this.browserAddress(frame, surface, item);
-  } else if(!item.canvasFormat) {
+  } else if(!item.canvasFormat && !convertible) {
    if (item.kind === 'browser' && item.showAddress !== false) address = this.button(frame,item.id,'address','Dirección',.87,-.80,.62);
    const title = this.label(name,1.39,.146,512);
    title.position.set(-.505,.825,.115);
@@ -226,11 +228,12 @@ export default class WorkshopView{
    boardTools.filter(tool=>tool.userData.sketchTool&&tool!==tape)
     .forEach((tool,i)=>{tool.position.x=-1.06+i*.39;});
   }
+  const deck=convertible?new WorkshopDeck(this,item.id,frame,surface,planes):null;
   // A tool mesh has its own UVs. Its corners are never a panel resize grip.
   for(const plane of planes)if(plane.userData.workshopAction&&plane.userData.spatialPanelHandle===undefined){
    plane.userData.spatialPanelHandle=null;
   }
-  return {frame,grip,planes,boardTools,bench,address,resizeMarks,bar,active:true};
+  return {frame,grip,planes,boardTools,bench,deck,address,resizeMarks,bar,active:true};
  }
  addCornerGrips(surface, kind) {
   surface.geometry.computeBoundingBox();
@@ -750,7 +753,7 @@ export default class WorkshopView{
   if (entry.local) this.dom.defaultView.URL.revokeObjectURL(entry.local);
  }
  disposeNode(node){this.ink.layers.delete(node);const geometries=new Set(),materials=new Set(),maps=new Set();const inside=o=>{for(;o;o=o.parent)if(o===node)return true;return false;};this.controls=this.controls.filter(o=>!inside(o));node.traverse(o=>{this.billboards.delete(o);if(o.geometry)geometries.add(o.geometry);if(o.userData.browserHomeMap)maps.add(o.userData.browserHomeMap);for(const m of [].concat(o.material||[])){if(m.map)maps.add(m.map);materials.add(m);}});maps.forEach(map=>{if(!this.borrowedMaps.has(map)&&!Array.from(this.videos.values()).some(v=>v.map===map))map.dispose();});geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());if(node.parent)node.parent.remove(node);}
- remove(id){if(this.workshop.localPresentation?.targetPanelId===id)this.workshop.localPresentation.stop();const entry=this.nodes.get(id);if(entry){if(this.workshop.monitorAddress?.id===id)this.workshop.monitorAddress.close();entry.active=false;if(entry.grip?.gesture)entry.grip.end(entry.grip.gesture.input,true);if(entry.node.parent)entry.node.parent.remove(entry.node);this.disposeNode(entry.node);this.stopVideo(id);this.nodes.delete(id);}}
+ remove(id){if(this.workshop.localPresentation?.targetPanelId===id)this.workshop.localPresentation.stop();const entry=this.nodes.get(id);if(entry){if(this.workshop.monitorAddress?.id===id)this.workshop.monitorAddress.close();entry.active=false;entry.deck?.reset();if(entry.grip?.gesture)entry.grip.end(entry.grip.gesture.input,true);if(entry.node.parent)entry.node.parent.remove(entry.node);this.disposeNode(entry.node);this.stopVideo(id);this.nodes.delete(id);}}
  // Apply a handoff before the next pointer event, even between frames.
  syncBenches(){
   for(const {bench} of this.nodes.values()){
@@ -779,8 +782,9 @@ export default class WorkshopView{
    entry.bar?.setView(true, !editing);
    if (entry.address) entry.address.visible = editing ? Boolean(entry.surface)
     : (!entry.bar || entry.bar.mode === 'open') && this.workshop.canSetAddress(entry.item);
+   entry.deck?.tick(entry,editing);
    if (entry.boardTools?.length) {
-    const show = (entry.bar.mode === 'open' || editing) && this.workshop.editable !== false;
+    const show = (!entry.deck || entry.deck.mode==='board') && (entry.bar.mode === 'open' || editing) && this.workshop.editable !== false;
     const clear = show && this.workshop.canClearBoard?.(id) !== false;
     const expanded=this.workshop.paletteBoard===id;
     for (const tool of entry.boardTools) {
@@ -819,12 +823,13 @@ export default class WorkshopView{
     const presentation = studio.room ? studio.roomPresentation : this.workshop.localPresentation || studio.roomPresentation, home = entry.node.userData.browserHomeMap;
     const element = presentation?.element;
     const ready = element && !element.error && element.readyState >= 2 && element.videoWidth > 0 && element.videoHeight > 0;
-    const map = presentation?.targetPanelId === id && ready && presentation.videoTexture || home;
+    const slides = !studio.room && id===surfaces.lobbyScreenId && this.slideDeck?.texture;
+    const map = slides || presentation?.targetPanelId === id && ready && presentation.videoTexture || home;
     entry.node.userData.browserPresentationActive = map !== home;
     if (map !== home) this.borrowedMaps.add(map);
     const panel = entry.node.userData.browserPanel;
     if (panel.material.map !== map) { panel.material.map = map; panel.material.needsUpdate = true; }
-    if (map !== home) {
+    if (!slides && map !== home) {
      const aspect = element.videoWidth / element.videoHeight, screenAspect = 16 / 9;
      panel.scale.set(Math.min(1, aspect / screenAspect), Math.min(1, screenAspect / aspect), 1);
     } else panel.scale.set(1, 1, 1);

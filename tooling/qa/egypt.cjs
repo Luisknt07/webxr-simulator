@@ -204,7 +204,7 @@ async function run(live){
       assert.equal(await b.evaluate('smartTwinViewer.getStats().frameErrors'),0);
     });
     assert.deepEqual(report.exceptions,[]);
-    if(process.argv.includes('--gallery'))return console.log('OK · Dos filas por pared, trece visitas, tres maquetas, vídeo, pizarra, metro y cambio a Artes');
+    if(process.argv.includes('--gallery'))return console.log('OK · Galerías, maquetas, vídeo, pizarra, diapositivas, proyección, web, pantalla, metro y cambio a Artes');
     console.log('OK · Biblioteca, 13 recorridos, paneles plegables, teclado, portal, regreso, recarga, control táctil y reconexión interna');
   }catch(error){
     console.error(report.exceptions.slice(-2),report.consoleErrors.slice(-2),report.screenshots.slice(-2));
@@ -271,6 +271,71 @@ async function checkGallery({b,wait,inside,control,click,size}){
     return [width(web),width(board.node),!!board.bench,
       mat.position.x-w/2<-5.36 && mat.position.x+w/2>2.93 && mat.position.z-h/2<4.36];
   }),[418,264,true,true]);
+  await pose(4.58,-1.85,0,'sala',-.026);
+  await pose(-.70,-5.60,Math.PI/2,'estacion');
+  const deck='smartTwinViewer.context.workshop.view.nodes.get("surface:board:custom-museum-board").deck';
+  async function pressDeck(key){
+    const point=await b.call(action=>{
+      const c=smartTwinViewer.context,entry=c.workshop.view.nodes.get('surface:board:custom-museum-board');
+      const button=entry.planes.find(o=>o.userData.workshopAction==='deck:'+action);
+      if(!button?.visible)throw Error('Control ausente '+action);
+      const q=button.getWorldPosition(c.camera.position.clone()).project(c.camera);
+      if(Math.abs(q.x)>1||Math.abs(q.y)>1||q.z>1)throw Error('Fuera de encuadre '+action);
+      return [(q.x+1)*innerWidth/2,(1-q.y)*innerHeight/2];
+    },key);
+    console.log('Pizarra',key,point.map(Math.round));
+    await click(point);
+  }
+  await pressDeck('slides');
+  await wait(deck+'.mode==="slides"',3000);
+  await pressDeck('edit');
+  await wait('document.querySelector(".st-deck")?.open',3000);
+  await b.call(()=>{
+    const root=document.querySelector('.st-deck');
+    function change(tag,value){
+      const field=root.querySelector(tag);field.value=value;field.dispatchEvent(new Event('input'));
+    }
+    change('input','Arquitectura del Nilo');change('textarea','Observa las formas de la fachada y la orientación de las columnas.');
+    [...root.querySelectorAll('button')].find(el=>el.textContent==='+ Nueva').click();
+    change('input','Abu Simbel');change('textarea','Compara el tamaño de las estatuas con la puerta del templo.');
+  });
+  await b.screenshot('egipto-editor');
+  await b.evaluate('document.querySelector(".st-deck .em").click()');
+  await wait(deck+'.index===1&&!smartTwinViewer.context.publicDialogOpen',3000);
+  await pressDeck('prev');
+  await wait(deck+'.index===0',3000);
+  await b.screenshot('egipto-presentacion');
+  await pressDeck('live');
+  await wait(deck+'.active&&smartTwinViewer.context.workshop.view.nodes.get("surface:browser:custom-museum-presentation").node.userData.browserPanel.material.map==='+deck+'.texture',3000);
+  await pressDeck('next');
+  await wait(deck+'.index===1',3000);
+  await pressDeck('live');
+  await wait('!'+deck+'.active',3000);
+  await pressDeck('web');
+  await wait('document.querySelector(".st-deck")?.open',3000);
+  await b.evaluate('document.querySelector(".st-deck input").value="https://example.org/";document.querySelector(".st-deck .em").click()');
+  await wait('document.querySelector(".studio-monitor-layer iframe[src*=example]")||document.querySelector("[data-monitor-id] iframe[src*=example]")',3000);
+  await pressDeck('board');
+  await wait(deck+'.board.visible&&!document.querySelector("iframe[src*=example]")',3000);
+  // Exercise projection and teardown with synthetic video only. Never open the OS picker.
+  await b.call(()=>{
+    const canvas=document.createElement('canvas');canvas.width=640;canvas.height=360;
+    const g=canvas.getContext('2d');g.fillStyle='#298493';g.fillRect(0,0,640,360);
+    Object.defineProperty(navigator.mediaDevices,'getDisplayMedia',{configurable:true,value:async()=>{
+      const stream=canvas.captureStream(5),track=stream.getVideoTracks()[0];
+      const draw=()=>{g.fillRect(0,0,640,360);if(track.readyState==='live')requestAnimationFrame(draw);};
+      draw();return stream;
+    }});
+  });
+  await pressDeck('screen');
+  await wait(deck+'.mode==="screen"&&'+deck+'.face.material.map?.isVideoTexture',4000);
+  await pressDeck('stop');
+  await wait(deck+'.board.visible&&!smartTwinViewer.context.workshop.localPresentation?.element',3000);
+  await b.evaluate('delete navigator.mediaDevices.getDisplayMedia');
+  await b.evaluate(deck+'.reset()');
+  await pressDeck('slides');
+  await wait(deck+'.slides?.length===2',3000);
+  await pressDeck('board');
   await pose(-1.37,-3.27,0,'acceso',.055);
   await panelAction('Monitor de vídeo');
   await wait('smartTwinViewer.context.editorRoots.hall.getObjectByName("Información · Monitor de vídeo").userData.guideActions.includes("Usar monitor")',3000);
@@ -299,6 +364,16 @@ async function checkGallery({b,wait,inside,control,click,size}){
     await enter(id,true);
   }
   await size(true);
+  await pose(.18,-5.60,Math.PI/2,null);
+  await pressDeck('slides');
+  await wait(deck+'.mode==="slides"',3500);
+  await pressDeck('edit');
+  await wait('document.querySelector(".st-deck")?.open',3000);
+  assert(await b.evaluate('document.querySelector(".st-deck").scrollWidth<=document.querySelector(".st-deck").clientWidth+1'));
+  await b.screenshot('egipto-editor-movil');
+  await b.evaluate('document.querySelector(".st-deck").close()');
+  await wait('!smartTwinViewer.context.publicDialogOpen');
+  await pressDeck('board');
   await pose(-3.725,2.35,Math.PI,'portal-tactil');
   await enter('wahty');
   await b.evaluate('smartTwinViewer.context.hallModules.select("artes")');

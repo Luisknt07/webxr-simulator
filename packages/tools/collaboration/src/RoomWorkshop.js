@@ -425,7 +425,7 @@ export default class RoomWorkshop{
   }
   if (action) {
    if(this.ctx.vrMode&&(action.startsWith('ink:')||['draw','pen3d','erase','tape'].includes(action)))this.xrTools.bind(controller);
-   Promise.resolve(this.stationAction(action,id)).catch(e=>this.studio.message(e.message));
+   Promise.resolve(this.stationAction(action,id,hit)).catch(e=>this.studio.message(e.message));
    return;
   }
   if (this.mode==='select' && item.kind==='browser') {
@@ -479,7 +479,9 @@ export default class RoomWorkshop{
   this.onOpenAddress?.(item);
  }
 
- stationAction(action,id){const item=this.items.find(v=>v.id===id);if(!item)return;this.selectedId=id;if(action==='browser'){const video=this.view.videos.get(id);if(video&&item.type!=='video'){if(video.video.paused)return video.video.play();video.video.pause();return;}return this.openBrowser(item);}
+ stationAction(action,id,hit){
+  if(action.startsWith('deck:'))return this.view?.nodes.get(id)?.deck?.act(action.slice(5),hit);
+  const item=this.items.find(v=>v.id===id);if(!item)return;this.selectedId=id;if(action==='browser'){const video=this.view.videos.get(id);if(video&&item.type!=='video'){if(video.video.paused)return video.video.play();video.video.pause();return;}return this.openBrowser(item);}
   if(action==='address')return this.openAddress(item);
   if(action==='tutorial'){
    if(this.onGuide)return this.onGuide();
@@ -758,7 +760,7 @@ export default class RoomWorkshop{
   if((mode==='draw'||mode==='erase') && this.editable){
    const board=this.canDrawBoard(this.selectedId)&&this.view?.nodes.has(this.selectedId)?this.selected():
     this.items.find(item=>item.id===this.art.activeCanvas)||this.items.find(item=>item.kind==='board'&&this.canDrawBoard(item.id));
-   if(board)this.selectedId=board.id;
+   if(board){this.selectedId=board.id;this.view?.nodes.get(board.id)?.deck?.act('board');}
    const bar=board && this.view?.nodes.get(board.id)?.bar;
    if(!board || bar && bar.mode!=='open')this.onRequestBoard?.();
   }
@@ -811,6 +813,7 @@ export default class RoomWorkshop{
  }
 
  canUseBoardTool(item, action) {
+  if(action?.startsWith('deck:'))return !!this.view?.nodes.get(item.id)?.deck;
   if(action==='tape'||action==='return-tape')return this.editable && this.meterEnabled && item.allowDrawing!==false;
   return action === 'clear' ? this.canClearBoard(item.id) : this.canDrawBoard(item.id);
  }
@@ -1389,6 +1392,7 @@ export default class RoomWorkshop{
    return this.view.activateVideo(item).catch(error => this.studio.message(error.message));
   }
   if (item.type==='presentation' && item.showShare && item.id===schema.surfaces.lobbyScreenId) {
+   if(this.view.slideDeck)return this.view.slideDeck.stopSlides();
    const viewOnly=this.ctx.vrMode || !this.dom?.defaultView?.navigator?.mediaDevices?.getDisplayMedia;
    if(viewOnly && !this.studio.roomPresentation?.element && !this.localPresentation?.targetPanelId){
     if(!this.studio.room && this.onRequestRoom)return this.onRequestRoom();

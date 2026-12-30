@@ -62,7 +62,7 @@ export function stationCards(ctx,profile,slots,mounts,activate,meet,welcome,targ
     position:[2.19,1.43,2.25],portrait:[.66,1.03,3.31],range:4.12,
     label:profile.museum?'Ver ficha':'Sala grupal',run:profile.inspect||meet});
   const board=slots.find(item=>item?.tool==='board');
-  cards.push({title:board?.title||'Pizarra',text:profile.guide.board||'Elige un color y dibuja sobre la cuadrícula. Deshaz un trazo o usa el borrador para corregirlo.',
+  cards.push({title:board?.title||'Pizarra',text:'Dibuja o elige Diapositivas, Web o Compartir en la parte superior. Con Editar puedes crear una presentación. Vuelve a Pizarra para recuperar tus trazos.',
     position:profile.studioWall?[-3.89,3.02,-5.62]:[-3.84,2.87,-5.59],
     ...(profile.studioWall?{folded:true,width:.84,foldedWidth:.94}:{}),range:3.55,label:'Dibujar',run:()=>use(ctx,'board'),
     enabled:()=>workshop(ctx)?.sketchEnabled&&!!panel(ctx,'board','board')});

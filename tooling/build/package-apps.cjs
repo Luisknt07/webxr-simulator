@@ -312,6 +312,10 @@ function makePlan(root, application, compilation, fresh = false) {
     scenes = rows.map(row=>row.id);
   } else if (application === 'core-empty') add('core.css', 'apps/core-empty/core.css');
   else {
+    for(const id of ['artes','agropecuaria','alimentos','educacion','turismo']){
+      const file='modules/'+(id==='agropecuaria'?'agricultura':id)+'/cover.jpg';
+      if(safePath(root,file,false))add('covers/'+id+'.jpg',file);
+    }
     add('catalogue.html', 'apps/workspace/catalogue.html');
     add('capture.html','apps/workspace/capture.html');
     add('capture.css','packages/scene-capture/scene-capture.css');
