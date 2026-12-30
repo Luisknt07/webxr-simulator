@@ -3,7 +3,7 @@ export default {
   id:'artes', sector:'sector.arts', title:'Artes', name:atelierPanel.title,
   accent:'#ffab85', heading:'Artes', subtitle:'Dibujo, escultura y pintura por capas',
   stations:['retrato','angel','paisaje'],
-  welcome:'Observa los cuadros de la galería y elige una esfera para crear tu obra. Consulta aquí las técnicas de cada estación.',
+  welcome:'Las esferas abren los estudios de Retrato y Paisaje. Cruza la puerta azul para pintar la escultura de El Ángel.',
   guide:{
     retrato:'Activa las guías del lienzo. Con el lápiz, encaja primero el óvalo y los ejes del rostro. Afina la punta para los ojos.',
     angel:'Pinta con óleo en modo Superficie. Prueba una pincelada sobre un pliegue y rodea la escultura para estudiar el relieve.',

@@ -124,6 +124,18 @@ export function dressHall(root,profile,assets,face,mounts,publicView){
   return meet;
 }
 
+// Close an unused recess across the baked frame and the previous pictogram.
+// Share one veneer texture between all closed recesses in the same room.
+export function sealRecess(root,index,veneer){
+  const [x,z,yaw]=[[-2.14,-7.118,0],[-5.58,3.2,Math.PI/2],[4.83,6.61,Math.PI]][index];
+  const map=veneer||texture(384,576,g=>timber(g,384,576,12));
+  const panel=new THREE.Mesh(new THREE.PlaneBufferGeometry(1.92,2.88),new THREE.MeshBasicMaterial({map,toneMapped:false}));
+  panel.position.set(x,1.44,z);panel.rotation.y=yaw;
+  panel.name='Revestimiento de pared';
+  root.add(panel);
+  return map;
+}
+
 // The old speaker, angel and cliff badges are faces of the baked shell.
 // Replace those badges at their exact locations instead of adding headers.
 export function jamb(root,index,title,accent){
@@ -133,7 +145,10 @@ export function jamb(root,index,title,accent){
     spatial.paint(g,480,348,{radius:30,fill:'#172435'});
     g.textAlign='center';
     type(g,'0'+(index+1),240,108,122,410,accent);
-    type(g,title,240,246,68,415);
+    if(title==='Bodega Industrial'){
+      type(g,'Bodega',240,203,62,415);
+      type(g,'Industrial',240,270,62,415);
+    }else type(g,title,240,246,68,415);
   });
   const badge=new THREE.Mesh(spatial.geometry(.48,.348,.03),spatial.material(map,{depthWrite:true,alphaTest:.1}));
   badge.position.set(x,y,z);badge.rotation.y=yaw;badge.name='Acceso · '+title;

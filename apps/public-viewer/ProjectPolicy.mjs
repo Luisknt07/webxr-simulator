@@ -1,9 +1,9 @@
 import {moduleLibrary} from './ModuleLibrary.mjs';
-import {definitions,inventory,validateProjects,projectView,materialize,taskKey,checkMission,lockReason} from '../../packages/project-model/shared/library-rules.mjs';
+import {upgradeCatalogue,definitions,inventory,validateProjects,projectView,materialize,taskKey,checkMission,lockReason} from '../../packages/project-model/shared/library-rules.mjs';
 
 const key=id=>'smarttwin:library:'+id;
 function get(id){
-  try{return JSON.parse(localStorage.getItem(key(id))) || {};}catch{return {};}
+  try{return upgradeCatalogue(id,JSON.parse(localStorage.getItem(key(id))) || {});}catch{return {};}
 }
 const completed=data=>(p,l)=>data.done?.includes(taskKey(p,l));
 export function localCatalogue(profile,state,studies){

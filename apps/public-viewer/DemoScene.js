@@ -16,6 +16,8 @@ import {mountPublicWorkshop} from './PublicWorkshop.js';
 import DemoOperationsPanel from './DemoOperationsPanel.js';
 import FacilityLayoutPanel from '../../modules/logistica-industrial/runtime/FacilityLayoutPanel.js';
 import FacilityLayoutBoard from '../../modules/logistica-industrial/runtime/FacilityLayoutBoard.js';
+import {arrivalGuide} from '../../packages/navigation-ui/FloatingGuide.js';
+import {publicSceneEntry} from '../../projects/smarttwin/SceneLibraryMetadata.mjs';
 import {PUBLIC_SCENE_IDS, studyEntries} from './GalleryData.mjs';
 
 const byId = id => document.getElementById(id);
@@ -38,13 +40,12 @@ function pose(ctx, mode) {
   } else if (ctx.vrMode) {
     // Only the rig changes in XR. The native headset pose remains untouched.
     ctx.cameraRig.position.set(within('x', -6.4), ctx.xrReferenceSpaceType === 'local' ? 1.65 : 0, within('z', -8.6));
+    ctx.cameraRig.rotation.y=Math.atan2(-5.9,-10.1);
   } else if (mode === 'overview') {
     ctx.camera.position.set(within('x', -7.4), within('y', 4.6), within('z', 7.8)); ctx.camera.lookAt(3, 1, -2.8);
   } else {
     ctx.camera.position.set(within('x', -6.4), within('y', 1.65), within('z', -8.6));
-    // A narrow portrait camera used to face a blank section of wall.
-    if (window.matchMedia('(pointer: coarse)').matches) ctx.camera.lookAt(within('x', -4.5), 1.55, within('z', 2.5));
-    else ctx.camera.lookAt(within('x', -8.65), 1.85, within('z', -6.8));
+    ctx.camera.lookAt(within('x', -.5), 1.24, within('z', 1.5));
   }
   ctx.cameraRig.updateWorldMatrix(true, true); return true;
 }
@@ -201,6 +202,11 @@ export async function startDemo({configuration, snapshot, notice, openRooms, ope
     controls.syncTools();
     workshop.tick();
     pose(ctx, 'walk');
+    const details=study && publicSceneEntry({...study,included:true},true);
+    const arrival=arrivalGuide(ctx,scene,study?.name||'Bodega Industrial',
+      study ? details.objective||details.description :
+        'Observa cómo se clasifica la carga. Sigue las bandas hasta el robot y usa el montacargas para llevar los pallets a la estantería.');
+    browser.onDispose(()=>arrival.dispose());
     const updateReturn=warehouseFromLobby?warehouseReturn(browser,travel):null;
     if(study){
       const back=document.createElement('a');
@@ -264,7 +270,7 @@ export async function startDemo({configuration, snapshot, notice, openRooms, ope
         if(operationsPanel)operationsPanel.step(delta);
         presentation.run('la cámara de inspección',()=>ctx.demo.driving.docking.renderBefore(scene,delta));
       },
-      after({delta}) {workshopBrowser.tick(); controls.afterRender(delta); ctx.demo.driving.docking.postRender(); uiElapsed += delta; if (uiElapsed > .2) {uiElapsed = 0; updateUI();}}
+      after({delta}) {arrival.update(!ctx.drivingVehicle&&!ctx.publicDialogOpen&&!ctx.workshopToolActive);workshopBrowser.tick(); controls.afterRender(delta); ctx.demo.driving.docking.postRender(); uiElapsed += delta; if (uiElapsed > .2) {uiElapsed = 0; updateUI();}}
     });
     browser.start(); updateUI(); byId('loading').hidden = true; document.body.classList.add('ready');
     window.smartTwinViewer = Object.freeze({

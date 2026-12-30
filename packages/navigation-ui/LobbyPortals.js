@@ -1,6 +1,8 @@
+import {portalLayout} from '../../modules/lobbies.js';
+import {floatingGuide} from './FloatingGuide.js';
 import * as THREE from 'three';
 import bindDesktopPanelPointer from '../render-three/src/DesktopPanelPointer.cjs';
-import {caption,dressHall,jamb,portalSkin} from './LobbySigns.js';
+import {caption,dressHall,jamb,portalSkin,sealRecess} from './LobbySigns.js';
 import {lobbyConsole} from './LobbyConsole.js';
 import spatial from '../render-three/src/SpatialPanel.cjs';
 
@@ -18,7 +20,7 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
   hall.add(root);
   const planes=[],labels=[],restore=[],owned=[],suspended=new Set();
   const name='module-portals',keys=new Map();
-  let profile=null,enabled=false,guide,sign;
+  let profile=null,enabled=false,guide,sign,hints;
   const active=()=>!!(enabled && !ctx.workshopToolActive && !ctx.publicDialogOpen && !ctx.studioMenuOpen);
   const action=hit=>guide && hit?.object===guide.face ? guide.button(hit.uv):keys.get(hit?.object);
   const launch=hit=>{
@@ -42,6 +44,7 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
   }
   function clear(){
     syncState(name,false);enabled=false;
+    hints?.dispose();hints=null;
     for(const undo of restore.splice(0).reverse())undo();
     planes.length=labels.length=0;keys.clear();guide=sign=null;
     const maps=new Set(owned.splice(0));
@@ -52,7 +55,7 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
     }
     for(const map of maps)map.dispose();
   }
-  function set(next,slots,empty=false){
+  function set(next,slots,empty=false,extra=[]){
     clear();profile=next;
     if(!next)return;
     ctx.editorXylophone?.releaseHeld();
@@ -69,7 +72,10 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
       }
       return;
     }
-    const mounts=[[-.513,1.48,-.97],[1.697,1.48,-2.58],[2.107,1.48,.291]];
+    const layout=portalLayout(slots,extra);
+    const mounts=[[-.513,1.48,-.97],[1.697,1.48,-2.58],[2.107,1.48,.291]].map((point,i)=>[...point,!!layout.bubbles[i]]);
+    const defaults=slots.every((item,i)=>item?.id===next.stations[i]);
+    const welcome=defaults?next.welcome:'Consulta el atril para conocer las actividades disponibles. Acércate a cada estación para leer su explicación.';
     guide=lobbyConsole(root,next,slots);
     sign=dressHall(root,next,ctx.assets,guide.face,mounts,publicView);
     if(meet){planes.push(sign);keys.set(sign,'meet');}
@@ -85,21 +91,32 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
         delete ball.userData.destination;
       });
     }
-    slots.forEach((item,i)=>{
-      const door=doors[i],ball=balls[[1,2,0][i]];
+    const cards=[{title:next.heading,text:welcome,messageType:'welcome',position:[2.32,1.45,2.25],range:3.85}];
+    const stations={web:[.98,1.5,-6.75],board:[-3.37,1.46,-4.49],measure:[-3.38,1.14,-3.32]};
+    for(const item of slots){
+      if(item && stations[item.tool])cards.push({title:item.title,text:next.guide[item.id],position:stations[item.tool],range:2.75});
+    }
+    let veneer;
+    doors.forEach((door,i)=>{
+      if(!door)return;
+      const item=layout.doors[i];
       if(!item){
-        if(door){
-          const old=door.material;door.material=new THREE.MeshBasicMaterial({color:0x34454e});
-          restore.push(()=>{door.material.dispose();door.material=old;});
-        }
+        veneer=sealRecess(root,i,veneer);
+        const before=door.visible;
+        door.visible=false;
+        restore.push(()=>door.visible=before);
         return;
       }
-      if(door){
-        const badge=jamb(root,i,item.title,next.accent);
-        planes.push(door,badge);keys.set(door,item.id);keys.set(badge,item.id);
-      }
-      if(!ball)return;
+      const badge=jamb(root,i,item.title,next.accent);
+      planes.push(door,badge);keys.set(door,item.id);keys.set(badge,item.id);
+      cards.push({title:item.title,text:item.guide||next.guide[item.id],range:3.6,
+        position:[[-2.85,2.11,-6.84],[-5.3,1.98,4.6],[4.41,1.98,6.36]][i]});
+    });
+    layout.bubbles.forEach((item,i)=>{
+      const ball=balls[[1,2,0][i]];
+      if(!item||!ball)return;
       const [x,y,z]=mounts[i],map=portalSkin(ctx,next,i);
+      cards.push({title:item.title,text:next.guide[item.id],position:[x+.72,1.68,z],range:2.1});
       if(map)ball.material.uniforms.tex.value=map;
       if(!['artes','turismo'].includes(next.id))owned.push(map);
       ball.name='Portal · '+item.title;
@@ -111,6 +128,15 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
       label.name='Destino · '+item.title;
       root.add(label);labels.push(label);planes.push(label);keys.set(label,item.id);
     });
+    if(next.id==='industria'){
+      const models=[
+        ['Carga paletizada','Agrupa las cajas sobre el pallet sin que sobresalgan. Coloca las más pesadas en la base.'],
+        ['Estantería','Los largueros naranjas soportan los pallets. Identifica el pasillo y la altura de cada ubicación.'],
+        ['Transportador','Los rodillos mueven las cajas hacia la clasificación. Compara la anchura de la banda con la base del embalaje.']
+      ];
+      mounts.forEach(([x,,z],i)=>cards.push({title:models[i][0],text:models[i][1],position:[x,1.99,z],range:2.45,width:.82}));
+    }
+    hints=floatingGuide(ctx,root,cards);
   }
   // The web monitor is an HTML layer. Give its existing clipper a silhouette
   // for each foreground sphere, so a live iframe cannot swallow a portal click.
@@ -146,8 +172,9 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
       }
     }
     syncState(name,enabled);
+    hints?.update(active());
     if(!profile||!sign)return;
-    for(const ball of balls)if(ball && keys.has(ball))ball.visible=enabled;
+    for(const ball of balls)if(ball)ball.visible=enabled && keys.has(ball);
     if(inHall){
       (ctx.vrMode&&ctx.renderer.xr?.isPresenting?ctx.renderer.xr.getCamera(ctx.camera):ctx.camera).getWorldPosition(camera);
       sign.material.opacity=THREE.Math.clamp((5.8-camera.distanceTo(sign.position))/1.3,0,1);

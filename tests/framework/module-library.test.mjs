@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-import {lobbies,lobbyFor,stationSlots,projectSlots} from '../../modules/lobbies.js';
+import {lobbies,lobbyFor,stationSlots,projectSlots,portalLayout} from '../../modules/lobbies.js';
 import {moduleLibrary} from '../../apps/public-viewer/ModuleLibrary.mjs';
 const require=createRequire(import.meta.url);
 const schema=require('../../packages/project-model/shared/studio-document.js');
@@ -20,11 +20,11 @@ test('every module starts with its lobby, and workshop tools are never projects'
 
 test('the public edition keeps every industrial destination exactly once and groups the three authoring archives',()=>{
   const rows=moduleLibrary(lobbyFor('industria'),{},studies);
-  assert.deepEqual(rows.slice(0,3).map(item=>item.id),['operations','vr-robot-dispatch','game']);
-  assert.deepEqual(rows.slice(1).flatMap(row=>row.levels?row.levels.map(level=>level.id):[row.id]).filter(id=>id!=='game').sort(),catalog.scenes.slice().sort());
+  assert.deepEqual(rows.slice(0,2).map(item=>item.id),['operations','game']);
+  assert.deepEqual(rows.flatMap(row=>row.levels.map(level=>level.id)).filter(id=>!['game','lobby'].includes(id)).sort(),catalog.scenes.slice().sort());
   assert.deepEqual(catalog.examples.map(id=>rows.find(row=>row.id===id).levels.length),[9,4,2]);
   const reduced=moduleLibrary(lobbyFor('industria'),{user:{},scenes:[{...studies[0],moduleId:catalog.sector}]},studies);
-  assert.deepEqual(reduced.slice(3).flatMap(row=>row.levels||[]).map(row=>row.id),[studies[0].id]);
+  assert.deepEqual(reduced.slice(2).flatMap(row=>row.levels||[]).map(row=>row.id),[studies[0].id]);
 });
 
 test('El Ángel is a single playable level inside Taller, including in Studio',()=>{
@@ -55,4 +55,27 @@ test('portal destinations are references to other visible projects in the same m
   }
   assert.throws(()=>schema.normalize({version:1,lobbyLinks:links}));
   assert.equal(schema.normalize({...data,lobbyLinks:[null,null,null]}).lobbyLinks,undefined);
+});
+
+import {upgradeCatalogue} from '../../packages/project-model/shared/library-rules.mjs';
+
+test('blue doors never clone bubbles or target a local instrument',()=>{
+  for(const profile of lobbies){
+    const {doors,bubbles}=portalLayout(stationSlots(profile));
+    const keys=rows=>rows.filter(Boolean).map(item=>item.id);
+    assert.deepEqual(keys(doors),profile.id==='industria'?['bodega']:profile.id==='artes'?['angel']:[]);
+    assert.deepEqual(keys(bubbles),profile.id==='artes'?['retrato','paisaje']:profile.id==='turismo'?profile.stations:[]);
+  }
+  const slots=stationSlots(lobbyFor('industria'));
+  const {doors}=portalLayout(slots,[{scene:'vr-robot-dispatch'},{scene:'study'}]);
+  assert.deepEqual(doors.map(row=>row?.scene),['vr-robot-dispatch','study',undefined]);
+});
+
+test('upgrading a saved industrial catalogue preserves hidden levels and mission rules',()=>{
+  const level={id:'vr-robot-dispatch',min:20,task:'inspección'};
+  const data={projects:[{id:'operations',levels:[{id:'lobby'}]},{id:level.id,hidden:true,levels:[level]}]};
+  for(let pass=0;pass<2;pass++){
+    upgradeCatalogue('industria',data);
+    assert.deepEqual(data.projects,[{id:'operations',levels:[{id:'lobby'},{...level,hidden:true}]}]);
+  }
 });

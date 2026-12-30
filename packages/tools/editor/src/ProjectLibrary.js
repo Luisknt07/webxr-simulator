@@ -320,7 +320,7 @@ export default class ProjectLibrary {
     const controls=links.map((target,index)=>{
       const label=element('label','ed-project-field','Portal '+(index+1));
       const input=element('select');
-      input.add(new Option('Estación original',''));
+      input.add(new Option('Configuración original',''));
       for(const row of targets)input.add(new Option(row.name,row.id));
       if(target && !targets.some(row=>row.id===target))input.add(new Option('Destino no disponible',target));
       input.value=target||'';
@@ -328,7 +328,7 @@ export default class ProjectLibrary {
       return input;
     });
     const apply=button('Aplicar portales');
-    const message=element('p','ed-project-hint','Elige proyectos de este módulo y guarda los cambios en el editor.');
+    const message=element('p','ed-project-hint','Estas puertas abren otros proyectos del módulo. Para conectar niveles del mismo proyecto, añade un portal azul desde la biblioteca.');
     message.setAttribute('role','status');
     apply.onclick=()=>{
       if(this.busy)return;

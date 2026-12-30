@@ -42,3 +42,17 @@ export function projectSlots(slots,links,projects,sector,self) {
       guide:target?'Abre el proyecto «'+target.name+'». Usa Atrás para volver a este lobby.':'Este proyecto ya no está disponible para tu cuenta o dispositivo.'};
   });
 }
+
+// Physical doorways connect spaces. A sphere previews an image-based activity.
+// Local instruments stay at their own station, even when another door is added.
+export function portalLayout(slots, extra=[]) {
+  const doors=slots.map(item=>item && (item.tool==='project' ? !!item.projectId :
+    ['warehouse','surface','scene'].includes(item.tool)) ? item : undefined);
+  const bubbles=slots.map(item=>item && (item.panorama || ['gallery','photos','interior','canvas','study'].includes(item.tool)) ? item : undefined);
+  for(const item of extra){
+    const index=doors.indexOf(undefined);
+    if(index<0)break;
+    if(item.scene && !doors.some(row=>row?.scene===item.scene))doors[index]=item;
+  }
+  return {doors,bubbles};
+}

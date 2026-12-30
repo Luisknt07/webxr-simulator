@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {arrivalGuide} from '../../packages/navigation-ui/FloatingGuide.js';
 import {PhotoWalk} from '../../modules/turismo/functions/museo/PhotoWalk.js';
 import cloud from '../../packages/project-model/shared/point-cloud.cjs';
 import features from '../../packages/project-model/shared/scene-features.cjs';
@@ -624,6 +625,7 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
   ctx.renderer.staticBasisWorker = true;
   const sun = new THREE.DirectionalLight(0xeeffff),fill = new THREE.DirectionalLight(0xfff0ee,.3);
   sun.position.set(.2,1,.1);fill.position.set(-.2,-1,-.1);ctx.scene.add(sun,fill);
+  let levelGuide;
   const overview = byId('overview'), photos=new PhotoWalk(ctx);
   async function openPhotos(){
     if(ctx.hallModules?.allows('plaza')===false)return;
@@ -636,7 +638,7 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
     finally{loading=false;}
   }
   browser.onDispose(()=>{
-    stopped = true; events.abort(); cancelLoad?.(); help.dispose();
+    stopped = true; events.abort(); cancelLoad?.(); help.dispose();levelGuide?.dispose();
     reticle.classList.remove('hovering');
     ctx.xrSceneMenu?.dispose();
     photos.close();ctx.panoramaTour?.dispose();
@@ -699,6 +701,13 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
     if (index) pose(index);
     tools.enter(progress.states.get(ctx.roomId));
     if (!index) pose(index, station);
+    levelGuide?.dispose();
+    levelGuide=undefined;
+    if(!index && local?.base==='empty'){
+      levelGuide=arrivalGuide(ctx,ctx.scene,local.name,'Abre Taller para añadir una pizarra o un monitor. Guarda la vista y tus anotaciones para continuar en otro momento.');
+    }else if(index===2 && ctx.hallModules?.profile?.id==='artes'){
+      levelGuide=arrivalGuide(ctx,ctx.scene,'El Ángel',ctx.hallModules.profile.guide.angel);
+    }
     if (index>=4 && ctx.sceneFeatures?.tour360!==false) ctx.panoramaTour.show(museumTour,index-4);
     else ctx.panoramaTour.hide();
     ctx.voiceAssistant?.syncContext();
@@ -890,6 +899,7 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
       if (stopped) return;
       if (loading) {ctx.panoramaTour.tick();return;}
       modules.update();
+      levelGuide?.update(!ctx.publicDialogOpen&&!ctx.workshop?.gesture&&!ctx.panoramaTour?.active);
       ctx.xrSceneMenu.tick();
       const destination = ctx.goto;ctx.goto = null;
       if (destination != null) {go(typeof destination === 'object' ? destination.room : destination);return;}

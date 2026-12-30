@@ -1,5 +1,21 @@
 // The editable catalogue only references levels from the module inventory.
 // It never stores documents, asset URLs or JavaScript callbacks.
+// Migrate the former standalone warehouse without republishing hidden levels
+// or overriding levels assigned by an administrator to another project.
+export function upgradeCatalogue(id,data){
+  if(id!=='industria' || !data?.projects)return data;
+  const warehouse='vr-robot-dispatch';
+  const old=data.projects.find(row=>row.id===warehouse);
+  const parent=data.projects.find(row=>row.id==='operations');
+  if(!parent || old?.levels.length!==1 || old.levels[0].id!==warehouse)return data;
+  if(!parent.levels.some(level=>level.id===warehouse)){
+    const level=old.levels[0];
+    parent.levels.push({...level,hidden:old.hidden || level.hidden});
+  }
+  data.projects=data.projects.filter(row=>row!==old);
+  return data;
+}
+
 export function definitions(source){
   return source.map(({id,title,levels})=>({id,title,mode:'open',hidden:false,
     levels:levels.map(level=>({id:level.id,hidden:false,min:0,points:10,task:'',answer:''}))}));

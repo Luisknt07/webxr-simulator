@@ -26,7 +26,7 @@ function fixture(configuration={},baseURI='https://studio.example/',ready=Promis
    return null;
   },showModal(){this.open=true;},close(){this.open=false;for(const callback of this.listeners.get('close')||[])callback({});},remove(){this.removed=true;},focus(){},
   async click(){const event={preventDefault(){this.defaultPrevented=true;}};for(const callback of this.listeners.get('click')||[])await callback(event);return event;}});
- for(const match of html.matchAll(/<([a-z]+)\b[^>]*\bid="([^"]+)"[^>]*>/g)){const node=element(match[1]);node.id=match[2];const href=match[0].match(/\bhref="([^"]*)"/);if(href)node.href=href[1];elements.set(node.id,node);}
+ for(const match of html.matchAll(/<([a-z][a-z0-9]*)\b[^>]*\bid="([^"]+)"[^>]*>/g)){const node=element(match[1]);node.id=match[2];const href=match[0].match(/\bhref="([^"]*)"/);if(href)node.href=href[1];elements.set(node.id,node);}
  const brand=element('a'),body=element('body');
  const document={baseURI,body,getElementById:id=>{assert(elements.has(id),'The actual HTML must contain '+id);return elements.get(id);},querySelector:selector=>selector==='.viewer-brand'?brand:['.home-shortcuts','.welcome-demos'].includes(selector)?element('nav'):null,createElement:tag=>element(tag)};
  const window={SMARTTWIN_PUBLIC_VIEWER_CONFIG:configuration,location:{hash:'',href:baseURI,search:new URL(baseURI).search,origin:new URL(baseURI).origin,assign:url=>assignments.push(url),replace:url=>replacements.push(url)},history:{pushState(){},replaceState(){}},addEventListener(){}};

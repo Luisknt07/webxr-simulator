@@ -3191,6 +3191,7 @@ export default class SceneEditor {
     }
     if (action.type === 'template') return this.studioTools && this.studioTools.placeTemplate(action.template);
     if (action.type === 'warehouseAssembly') return this.studioTools?.addWarehouseAssembly(action.sectionId);
+    if (action.type === 'originalObjects' && action.resourceId === 'portal') return this.shell.openSceneCatalog('portals');
     if (action.type === 'originalObjects') return this.studioTools?.addOriginalObjects(action.resourceId);
     if (action.type === 'widget') return this.studioTools && this.studioTools.addWidget(action.kind);
     if (action.type === 'workspace') return this.shell && this.shell.openWorkspace(action.workspace);

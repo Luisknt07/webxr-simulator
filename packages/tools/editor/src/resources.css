@@ -282,3 +282,5 @@
   .ed-tours .ed-tour-level>.ed-button {flex:1 1 42%}
   .ed-studio .ed-practice-catalog.ed-tours .ed-tour-group button {min-height:42px}
 }
+
+.ed-tours .ed-tour-group:only-child {grid-column:1/-1;width:min(100%,640px);justify-self:center;box-sizing:border-box}

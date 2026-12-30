@@ -52,10 +52,12 @@ async function travel(id, moduleId) {
     await ctx.workshop?.queue;
     if(activeBrowser?.context!==ctx)return;
     warehouseFromLobby=id==='vr-robot-dispatch';
-    if(warehouseFromLobby)warehouseOrigin=ctx.lobbyCopy;
-    const copy=moduleId==='industria' && warehouseOrigin && localProject(lobbies.find(p=>p.id===moduleId),warehouseOrigin.id);
     const project=ctx.hallModules?.project;
-    await navigation.changeDemo(id,moduleId,copy,project?.mode && id!==PUBLIC_SCENE_ID?{project:project.id,inside:true}:undefined);
+    if(warehouseFromLobby)warehouseOrigin={copy:ctx.lobbyCopy?.id,project:project?.id};
+    const returning=moduleId==='industria' && id===PUBLIC_SCENE_ID;
+    const copy=returning && warehouseOrigin?.copy && localProject(lobbies.find(p=>p.id===moduleId),warehouseOrigin.copy);
+    const target=returning?warehouseOrigin?.project:project?.id;
+    await navigation.changeDemo(id,moduleId,copy,target?{project:target,inside:!returning}:undefined);
   }catch{notice('No se pudo completar el traslado. Vuelve a intentarlo.');}
 }
 const captureSession = {};
@@ -185,6 +187,10 @@ function showTours(screen){
 }
 
 async function start(isCurrent, id = PUBLIC_SCENE_ID, profile, local, standard=false, selection) {
+  if(id==='vr-robot-dispatch'){
+    byId('loading-title').textContent='Preparando Bodega Industrial';
+    byId('loading-detail').textContent='Cargando las líneas de transporte, los robots y la simulación.';
+  }
   if (!playable.includes(id)) throw new Error('Esta demostración no está publicada.');
   await gallery.ready;
   if (!isCurrent()) return null;
@@ -222,7 +228,7 @@ async function start(isCurrent, id = PUBLIC_SCENE_ID, profile, local, standard=f
     }
     return await startDemo({configuration, snapshot, notice, profile, library:selected, travel, local, warehouseFromLobby, openRooms: () => openRooms(id), openEditor, getVoiceUserId: () => accountUserId, onBrowser(browser) {
       browser.context.installedModules=installed;
-      browser.context.libraryProject=selected?.mode?selected:null;
+      browser.context.libraryProject=selected;
       browser.context.defaultLobby=defaultLobby;
       browser.context.switchLibrary=p=>navigation.changeDemo(PUBLIC_SCENE_ID,p?.id,undefined,p && {project:defaultLobby(p)?.id});
       browser.context.openProjectLevels=(profile,row,choose)=>{
@@ -340,7 +346,12 @@ try {
   ensureProjects = () => projects ||= mountModuleProjects({
       state:()=>catalog, workspaceURL, launch, activity, studies,
       study:(id,row)=>follow(()=>navigation.openDemo(id,undefined,undefined,{project:row.id})),
-      tool:id=>byId('explore-'+id).click(),
+      tool:(id,row)=>{
+        if(id!=='warehouse')return byId('explore-'+id).click();
+        warehouseFromLobby=!!row.template;
+        warehouseOrigin={project:row.template?row.id:undefined};
+        return follow(()=>navigation.openDemo('vr-robot-dispatch',undefined,undefined,{project:row.id}));
+      },
       preview:id=>'projects/smarttwin/previews/'+id+'.png?v='+(configuration.previewVersions?.[id]||'1')
     });
   function projectPage(profile) {
@@ -394,7 +405,8 @@ try {
   byId('explore-demo').addEventListener('click',()=>{closeOptions();return follow(()=>navigation.openDemo());});
   byId('explore-warehouse').addEventListener('click',()=>{
     closeOptions();
-    warehouseFromLobby=!accountUserId;
+    warehouseFromLobby=true;
+    warehouseOrigin=undefined;
     return follow(()=>navigation.openDemo('vr-robot-dispatch'));
   });
   byId('demo-gallery').addEventListener('click', () => follow(() => navigation.gallery()));

@@ -28,7 +28,7 @@ export function moduleLibrary(profile, {scenes=[],user,sceneFeatures}, studies=[
   group(id,title,profile.subtitle,levels);
   result[0].template=true;
   if(profile.id==='industria'){
-    group('vr-robot-dispatch','Bodega','Logística y robótica',[{id:'vr-robot-dispatch',title:'Bodega',tool:'warehouse',image:'vr-robot-dispatch'}]);
+    levels.push({id:'vr-robot-dispatch',title:'Bodega Industrial',detail:'Logística y robótica',tool:'warehouse',image:'vr-robot-dispatch'});
     group('game','Modo juego','CEDI y Smart Factory',[{id:'game',title:'Modo juego',tool:'scenes',src:'covers/industria.webp'}]);
     const rows=user?scenes.filter(s=>s.moduleId===profile.sector && !s.public):studies;
     const available=new Map(rows.map(row=>[row.id,{id:row.id,title:row.title||row.name,

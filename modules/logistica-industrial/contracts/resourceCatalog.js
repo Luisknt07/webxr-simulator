@@ -151,7 +151,7 @@ const RESOURCES = [
   }),
   ...originalResources.map(item => resource('museo.' + item.id, item.name, 'interface', item.description, {
     action: {type: 'originalObjects', resourceId: item.id}, status: 'functional', reason: '',
-    tags: ['galería', 'sala principal', 'experiencias originales'], interaction: ['Puntero', 'Mandos WebXR']
+    tags: ['galería', 'sala principal', 'experiencias originales', ...(item.id==='portal'?['puerta','portal azul','conectar niveles','enlace']:[])], interaction: ['Puntero', 'Mandos WebXR']
   })),
   ...Object.entries(workshop.kinds).map(([kind, surface]) => {
     const key = 'workshop.' + kind;

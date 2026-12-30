@@ -27,8 +27,8 @@ export function lobbyConsole(root,profile,slots){
     face.userData.lobbyPage=item?.id||'welcome';
     regions.length=0;
     spatial.paint(g,w,h,{radius:34,fill:item?'#142437':'#242341',stroke:accent});
-    card.draw(body,{messageType:item?'guide':'welcome',title:item?.title||profile.heading,
-      text:item?(item.guide||profile.guide[item.id]):profile.welcome,fontSize:.06,backgroundOpacity:1,
+    card.draw(body,{messageType:item?'guide':'welcome',title:item?.title||'Guía de la sala',
+      text:item?(item.guide||profile.guide[item.id]):'Elige una pestaña para consultar las instrucciones. Usa Sala grupal para reunirte con tu equipo.',fontSize:.06,backgroundOpacity:1,
       ...(item?{accentColor:accent,backgroundColor:'#142437'}:{})});
     g.drawImage(body,0,0);
     function button(x,y,width,height,text,key,selected){
@@ -42,7 +42,9 @@ export function lobbyConsole(root,profile,slots){
     const pitch=(w-68)/tabs.length;
     tabs.forEach((row,i)=>button(40+i*pitch,534,pitch-12,99,row?.title||'Inicio','page-'+i,i===index));
     // A single explicit launch target. Reading a page never opens a portal.
-    button(491,36,420,80,item?'Entrar  →':'Sala grupal  →',item?.id||'meet',true);
+    if(['measure','web','board'].includes(item?.tool)){
+      g.fillStyle=accent;g.font='600 32px "Segoe UI",Arial,sans-serif';g.textAlign='right';g.fillText('En esta sala',885,78);
+    }else button(491,36,420,80,item?'Entrar  →':'Sala grupal  →',item?.id||'meet',true);
     map.needsUpdate=true;
   }
   render(0);

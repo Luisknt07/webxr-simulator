@@ -11,7 +11,7 @@ const button=(parent,text,run)=>{
 
 export function warehouseReturn(browser,travel){
   const ctx=browser.context;
-  const back=button(document.body,'← Industria y logística',()=>travel(hallId,'industria'));
+  const back=button(document.body,'← Volver al lobby',()=>travel(hallId,'industria'));
   back.className='lobby-return';
   browser.onDispose(()=>back.remove());
   return ()=>{
@@ -73,7 +73,17 @@ export function mountHallModules(browser,options){
     const resolved=profile && local?.links && !empty
       ? projectSlots(slots,local.links,ctx.lobbyProjects?.(profile)||[],profile.sector,local.id) : slots;
     linked=resolved.filter(item=>item?.tool==='project');
-    portals.set(profile,resolved,empty);
+    // Reserve the remaining doorways for full industrial scenes explicitly
+    // assigned to this project. Never fill a door with a workshop tool.
+    const extra=[];
+    if(profile?.id==='industria' && project){
+      for(const level of project.levels){
+        if(level.tool || level.id==='lobby' || !canVisit(project,level.id))continue;
+        extra.push({id:level.id,title:level.title,guide:level.detail,tool:'scene',scene:level.id,studio:level.studio});
+      }
+      linked.push(...extra);
+    }
+    portals.set(profile,resolved,empty,extra);
     toggle.textContent=(local?.name||project?.title||profile?.name||'Módulos')+'  ▾';
     menu.replaceChildren();
     if(profile){
@@ -136,7 +146,7 @@ export function mountHallModules(browser,options){
       if(next!==profile){
         const row=next && defaultProject(next);
         if(row===null)return;
-        project=row?.mode?row:null;
+        project=row||null;
       }
       profile=next;render();
       options.pose();
@@ -152,15 +162,31 @@ export function mountHallModules(browser,options){
         if(!item.projectId || !ctx.openLobbyProject?.(profile,item.projectId))notice('Este proyecto ya no está disponible en el módulo.');
         return;
       }
-      if(item.tool==='warehouse')return travel(item.scene);
+      if(item.tool==='scene' && item.studio){
+        window.location.assign('/play?libraryScene='+encodeURIComponent(item.scene));return;
+      }
+      if(item.tool==='warehouse'||item.tool==='scene')return travel(item.scene);
+      if(item.tool==='board' && !ctx.room){
+        notice('La pizarra está en la pared izquierda. Acércate y selecciona un lápiz para dibujar.');
+        return;
+      }
+      if(item.tool==='measure'){
+        w.setMode('distance');
+        notice('Marca dos puntos aquí mismo para medir la distancia.');
+        return;
+      }
+      if(item.tool==='web'){
+        notice('El monitor está junto a la puerta del fondo. Acércate para usarlo.');
+        return;
+      }
       const index=options.names.indexOf(item.room);
       if(index<0)throw Error('El destino de este portal no existe.');
-      const stationKey={wall:'paint',web:'web',board:'board',measure:'board'}[item.tool];
+      const stationKey={wall:'paint',board:'board'}[item.tool];
       const station=stations.find(s=>s.id===stationKey);
       const canvas=['canvas','study'].includes(item.tool);
       // Face the clear side of the hall, away from the portals and plinths.
       const target=canvas?{id:'easel',position:[-1.65,1.65,4.4],distance:1,yaw:Math.PI}:station;
-      await go(index,item.tool==='measure' && target?{...target,id:'bench'}:target);
+      await go(index,target);
       if(signal.aborted||ctx.room!==index)return;
       activity=item;
       switch(item.tool){
@@ -170,13 +196,6 @@ export function mountHallModules(browser,options){
         case 'cloud':options.openCloud(item.sample);break;
         case 'photos':await options.openPhotos();break;
         case 'interior':await options.visitInterior(0);break;
-        case 'measure':
-          if(ctx.vrMode||controls.frameBench()){
-            w.setMode('distance');
-            notice('Marca dos puntos para medir la distancia o elige Objeto para comprobar las muestras.');
-          }
-          break;
-        case 'web':controls.framePlayer();break;
         case 'wall':notice('Mantén pulsado sobre el muro y mueve el aerosol.');break;
       }
     });
@@ -197,8 +216,8 @@ export function mountHallModules(browser,options){
       render();
     }
     const away=!!(ctx.room || activity || ctx.workshopToolActive || ctx.panoramaTour?.active);
-    const enabled=!!profile&&!away&&!busy&&!options.blocked();
-    portals.show(enabled);
+    // A local interaction does not leave the hall. Keep its exhibits visible.
+    portals.show(!!profile && !busy && !options.blocked() && !ctx.panoramaTour?.active);
     const hidden=!!(ctx.vrMode||ctx.publicDialogOpen||ctx.panoramaTour?.active||options.blocked()||busy || (!profile && away));
     if(nav.hidden!==hidden)nav.hidden=hidden;
     if(nav.hidden && !menu.hidden)expand(false);

@@ -1,12 +1,12 @@
 # Salas por módulo
 
-En Inicio, elige una de las salas habilitadas en [la instalación](instalaciones-modulares.md). Cada módulo usa la arquitectura de Hello. Al entrar encontrarás la bienvenida en el atril de la izquierda y tres esferas en los pedestales originales. La placa junto a cada puerta indica el número y el destino de la esfera correspondiente.
+En Inicio, elige una de las salas habilitadas en [la instalación](instalaciones-modulares.md). Cada módulo usa la arquitectura de Hello. Al entrar encontrarás la guía del módulo en el atril de la izquierda. Las puertas azules comunican espacios y las esferas abren lienzos o visitas panorámicas. Las estaciones locales se exploran en la sala.
 
 ## Accesos de Inicio
 
 **Sala principal** abre la galería original de Hello con xilófono, baquetas, cuadros y portales. Su enlace es `#demostracion/principal`. Las instalaciones reducidas mantienen el acceso a esa sala y respetan la disponibilidad de los módulos.
 
-Cada [imagen de módulo](portadas-modulos.md) abre su portada de proyectos. Abre la primera tarjeta, **Lobby**, para entrar al vestíbulo o usa los tres puntos de la tarjeta de Inicio para elegir directamente una actividad. **Industria y logística** reúne Bodega y Modo juego. **Turismo y patrimonio** reúne Escáner 3D, Sala principal y los recorridos. En pantalla también puedes acceder a estas opciones desde el menú de la sala correspondiente. El escáner pide permiso para usar la cámara al activarla. El modo juego requiere una cuenta de Studio.
+Cada [imagen de módulo](portadas-modulos.md) abre su portada de proyectos. Abre el primer proyecto y elige **Lobby** para entrar al vestíbulo o usa los tres puntos de la tarjeta de Inicio para elegir directamente una actividad. **Industria y logística** incluye **Centro de operaciones** y **Modo juego**. **Turismo y patrimonio** reúne Escáner 3D, Sala principal y los recorridos. En pantalla también puedes acceder a estas opciones desde el menú de la sala correspondiente. El escáner pide permiso para usar la cámara al activarla. El modo juego requiere una cuenta de Studio.
 
 ## Proyectos
 
@@ -14,9 +14,9 @@ La dirección de una portada tiene la forma `#proyectos/artes`. También funcion
 
 La biblioteca muestra una tarjeta por proyecto. El contador incluye únicamente las tarjetas que coinciden con los filtros. Pulsa una tarjeta con niveles para escoger dónde empezar. Si el proyecto incluye un lobby, aparece primero y se distingue como nivel inicial.
 
-- **Artes → Taller de artes** incluye Lobby, Retrato, El Ángel, Paisaje y Pintar el muro. También puedes llegar a la escultura desde la esfera del lobby si el nivel está disponible.
+- **Artes → Taller de artes** incluye Lobby, Retrato, El Ángel, Paisaje y Pintar el muro. También puedes llegar a la escultura desde la puerta azul del lobby si el nivel está disponible.
 - **Turismo y patrimonio** reúne el lobby y las seis visitas en un proyecto. El escáner sigue siendo una herramienta.
-- En **Industria y logística** hay once proyectos de referencia. Además de Centro de operaciones, Bodega y Modo juego, ocho proyectos reúnen las otras 24 prácticas. Hay nueve niveles de Fundamentos, cuatro de Automatización avanzada, dos de Centros de distribución, dos de CEDI robotizados, dos de Robótica industrial, tres de realidad virtual, uno de Montacargas y uno de Laboratorio industrial. Se mantienen los [archivos editables de ejemplo](../modules/logistica-industrial/projects/examples/README.md).
+- En **Industria y logística** hay diez proyectos de referencia. **Centro de operaciones** incluye dos niveles, **Lobby** y **Bodega Industrial**. El portal azul del vestíbulo y la ficha del segundo nivel abren la misma instalación. Además de **Modo juego**, ocho proyectos reúnen las otras 24 prácticas. Hay nueve niveles de Fundamentos, cuatro de Automatización avanzada, dos de Centros de distribución, dos de CEDI robotizados, dos de Robótica industrial, tres de realidad virtual, uno de Montacargas y uno de Laboratorio industrial. Se mantienen los [archivos editables de ejemplo](../modules/logistica-industrial/projects/examples/README.md).
 - En **Agropecuaria**, **Alimentos** y **Educación**, el lobby incluye las estaciones de trabajo. Medición, Pizarra y Monitor web se utilizan dentro de las salas.
 
 ### Administrar la biblioteca de un módulo
@@ -38,7 +38,7 @@ En GitHub Pages, **Administrar aquí** permite ensayar la configuración en un n
 ### Crear un lobby y conectar proyectos
 
 1. Pulsa **Usar como base** en la primera tarjeta. También puedes entrar por **Crear proyecto** y elegir el lobby o un espacio en blanco. El original conserva su configuración.
-2. Escribe un nombre. Si tienes otros proyectos jugables guardados en el módulo, abre **Enlazar otros proyectos** y elige el destino de cada uno de los tres portales. Puedes conservar cualquier estación original.
+2. Escribe un nombre. Si tienes otros proyectos jugables guardados en el módulo, abre **Enlazar otros proyectos** y elige el destino de cada uno de los tres portales. Si no eliges un destino, se conserva la configuración original de esa posición.
 3. Pulsa **Crear y abrir**. Para regresar desde un proyecto enlazado usa **Atrás** del navegador.
 4. Para cambiar los enlaces de una copia local, pulsa **Portales** en su tarjeta. En Studio, abre el proyecto en el editor, entra en **Proyectos**, selecciona el proyecto actual, cambia **Portales del lobby**, pulsa **Aplicar portales** y guarda el proyecto.
 
@@ -50,20 +50,28 @@ Un enlace conserva el identificador del destino. El visitante necesita acceso a 
 
 En la parte superior encontrarás **Modo editor** y el acceso a tu espacio de trabajo. **Ver galería** abre el catálogo de escenarios disponibles en la instalación.
 
+## Conectar niveles desde Studio
+
+1. Abre el proyecto en el editor y elige el nivel de origen.
+2. Busca **Portal azul entre niveles** en **Biblioteca** y pulsa **Añadir al escenario**. También puedes abrir **Biblioteca de escenarios → Portales azules**.
+3. Elige el nivel de destino del mismo proyecto. Si solo existe un nivel, crea el segundo con **+ Nuevo escenario** y vuelve a abrir el selector.
+4. Marca **Añadir un acceso de regreso si falta** para conectar ambos sentidos. Pulsa **Crear enlace**, coloca la puerta y guarda. Puedes volver a seleccionar la puerta para cambiar el destino.
+5. Para explicar una estación, busca **Panel informativo flotante**, añádelo junto al objeto y personaliza el título y el texto en el inspector. Los avisos automáticos se muestran cerca de la entrada o la estación y se ocultan al alejarse.
+
 ## Guía de estaciones
 
-Acércate al atril o selecciona **Guía de estaciones** en el menú del módulo de la demostración. En el visor también puedes abrirla desde el menú de realidad virtual. Pulsa el nombre de una actividad para consultar su ficha. **Entrar** abre esa estación e **Inicio** recupera la bienvenida y el acceso a **Sala grupal**. También puedes entrar directamente por una puerta o esfera.
+Acércate al atril o selecciona **Guía de estaciones** en el menú del módulo de la demostración. En el visor también puedes abrirla desde el menú de realidad virtual. Pulsa el nombre de una actividad para consultar su ficha. **Entrar** abre el destino. **En esta sala** indica una herramienta local. Puedes caminar hasta ella sin cambiar de nivel. **Inicio** recupera el acceso a **Sala grupal**.
 
 | Módulo | Estación 01 | Estación 02 | Estación 03 |
 | --- | --- | --- | --- |
-| [Industria y logística](https://luisknt07.github.io/webxr-simulator/#demostracion/industria) | Bodega de logística y robótica | Medición | Monitor web |
+| [Industria y logística](https://luisknt07.github.io/webxr-simulator/#demostracion/industria) | Bodega Industrial | Medición | Monitor web |
 | [Artes](https://luisknt07.github.io/webxr-simulator/#demostracion/artes) | Retrato con grafito, 30 × 40 cm | El Ángel, óleo sobre la superficie | Paisaje por capas |
 | [Turismo y patrimonio](https://luisknt07.github.io/webxr-simulator/#demostracion/turismo) | Galería panorámica | La plaza | Visita del museo |
 | [Agropecuaria](https://luisknt07.github.io/webxr-simulator/#demostracion/agropecuaria) | Parcelas | Muestras | Cosecha |
 | [Alimentos](https://luisknt07.github.io/webxr-simulator/#demostracion/alimentos) | Proceso | Envases | Lotes |
 | [Educación](https://luisknt07.github.io/webxr-simulator/#demostracion/educacion) | Aula | Laboratorio | Exposición |
 
-En Industria, la ventana muestra la línea de producción y el atril propone ejercicios con la carga. En Artes puedes estudiar los cuadros con la lupa y practicar en el muro de aerosol. En Turismo, la ventana panorámica da a la montaña y el selector ofrece las tres visitas de escaneo en pantalla.
+En Industria, acércate a las maquetas de carga, estantería y rodillos para leer sus explicaciones. La puerta azul que está junto al monitor lleva a la bodega. En Artes puedes estudiar los cuadros con la lupa y practicar en el muro de aerosol. En Turismo, la ventana panorámica da a la montaña y el selector ofrece las tres visitas de escaneo en pantalla.
 
 Selecciona una esfera, su rótulo o una puerta. También puedes usar el selector superior o el menú del visor de realidad virtual. El botón de regreso vuelve al vestíbulo del módulo. Elige **Sala principal** para recuperar el museo original con las seis esferas, el xilófono y sus carteles.
 

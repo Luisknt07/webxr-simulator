@@ -96,3 +96,34 @@ test('mission awards persist once per account, project and challenge, and answer
   assert.equal(view(one)[0].xp,15);
   assert(!canVisit(view(one)[0],'angel'));
 });
+
+test('a saved standalone warehouse moves into operations and honors the lobby and mission gates',t=>{
+  const {api,service,one,two}=fixture(t);
+  service.modules.enabled=id=>id==='sector.logistics-industrial';
+  service.modules.publicList=()=>[{lobby:'industria'}];
+  const data=api.editor('industria');
+  const [operations]=data.projects;
+  const warehouse=operations.levels.pop();
+  assert.equal(warehouse.id,'vr-robot-dispatch');
+  operations.mode='lobby';
+  const old={id:warehouse.id,title:'Bodega',mode:'open',hidden:false,levels:[warehouse]};
+  service.db.prepare('INSERT INTO studio_settings VALUES(?,?)').run('project-library:industria',
+    JSON.stringify({revision:'previous',projects:[operations,old]}));
+  const source=moduleLibrary(lobbyFor('industria'),{});
+  const rows=user=>materialize(source,api.views(user).industria);
+  const [entry]=rows(one);
+  assert.equal(rows(one).length,1);
+  assert.equal(entry.levels[1].title,'Bodega Industrial');
+  assert.ok(lockReason(entry,entry.levels[1]));
+  assert.equal(canVisit(entry,'bodega'),true);
+  const upgraded=api.editor('industria');
+  assert.equal(upgraded.revision,'previous');
+  const [project]=upgraded.projects;
+  project.mode='missions';
+  Object.assign(project.levels[1],{task:'Verifica el código',answer:'42'});
+  api.save('industria',upgraded);
+  assert.equal(canVisit(rows(one)[0],'bodega'),false);
+  api.solve(one,{module:'industria',project:project.id,level:warehouse.id,answer:'42'});
+  assert.equal(canVisit(rows(one)[0],'bodega'),true);
+  assert.equal(canVisit(rows(two)[0],'bodega'),false);
+});

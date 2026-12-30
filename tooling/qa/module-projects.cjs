@@ -222,11 +222,21 @@ async function run(){
         assert(await b.evaluate('!smartTwinViewer.getStats().moduleId && smartTwinViewer.context.editorRoots.hall.getObjectByName("xylophone").visible'));
         await visit('industria');
         const expected=require('../../modules/logistica-industrial/projects/catalog.json').scenes;
+        assert.equal(await b.evaluate('document.querySelectorAll("[data-project=vr-robot-dispatch]").length'),0);
+        await click('[data-project="operations"] .project-card');
+        assert.deepEqual(await b.evaluate('[...document.querySelectorAll("#project-levels [data-level]")].map(n=>n.dataset.level)'),['lobby','vr-robot-dispatch']);
+        assert(await b.evaluate('document.querySelector("[data-level=vr-robot-dispatch]").textContent.includes("Bodega Industrial")'));
+        await b.screenshot('module-operations-levels');
+        await click('[data-level="vr-robot-dispatch"]');
+        await wait('window.smartTwinViewer?.context.publicSceneId==="vr-robot-dispatch" && document.body.classList.contains("ready")');
+        await click('.lobby-return');
+        await wait('window.smartTwinViewer?.context.hallModules?.project?.id==="operations" && document.body.classList.contains("ready")');
+        await visit('industria');
         const ids=await b.call(()=>{
-          const result=[document.querySelector('#library-cards > :nth-child(2)').dataset.project];
+          const result=[];
           for(const button of document.querySelectorAll('#library-cards [aria-haspopup=dialog]')){
             button.click();
-            result.push(...Array.from(document.querySelectorAll('#project-levels [data-level]'),item=>item.dataset.level));
+            result.push(...Array.from(document.querySelectorAll('#project-levels [data-level]'),item=>item.dataset.level).filter(id=>id!=='lobby'));
             document.querySelector('#level-picker').close();
           }
           return result;
@@ -285,7 +295,7 @@ async function run(){
             await wait('smartTwinViewer.context.workshop.mode==="draw"');
           }
           if(base==='lobby'){
-            assert(await b.evaluate('!!smartTwinViewer.context.editorRoots.hall.getObjectByName("Destino · Prueba empty")'));
+            assert(await b.evaluate('!!smartTwinViewer.context.editorRoots.hall.getObjectByName("Acceso · Prueba empty")'));
             await b.evaluate('smartTwinViewer.context.hallModules.visit("project-0")');
             await wait('window.smartTwinViewer?.context.lobbyCopy?.id==="'+previous+'"');
             await b.evaluate('history.back()');

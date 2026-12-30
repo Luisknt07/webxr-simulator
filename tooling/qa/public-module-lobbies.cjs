@@ -93,20 +93,44 @@ async function run(){
       await ui('[data-project=atelier] .project-card');
       await ui('#module-lobby');
       await wait('window.smartTwinViewer?.getStats().primaryRenders>=8');
+      // Optional preview renders go to QA output. Source covers are never changed by a test.
+      const renders=new Set();
+      async function cover(id){
+        if(!process.argv.includes('--covers') || renders.has(id) || touch)return;
+        await delay(650);
+        const data=await b.call(()=>new Promise(resolve=>requestAnimationFrame(()=>{
+          const {scene,camera,renderer}=smartTwinViewer.context;
+          const picture=document.createElement('canvas');picture.width=896;picture.height=512;
+          const ctx=picture.getContext('2d');
+          const source=renderer.domElement;
+          const width=source.height*picture.width/picture.height;
+          renderer.render(scene,camera);
+          ctx.drawImage(source,(source.width-width)/2,0,width,source.height,0,0,896,512);
+          resolve(picture.toDataURL('image/webp',.91).split(',')[1]);
+        })));
+        const bytes=Buffer.from(data,'base64');
+        assert(bytes.length>10000,id+' / render vacío');
+        require('node:fs').writeFileSync('data/build/lobby-'+id+'.webp',bytes);
+        renders.add(id);
+      }
       const checkHall=async(id,art)=>{
         await wait('window.smartTwinViewer?.getStats().moduleId==="'+id+'"');
         assert(await b.call(showArt=>{
           const c=smartTwinViewer.context,root=c.editorRoots.hall,show=name=>root.getObjectByName(name)?.visible;
           const states=c.raycontrol.currentStates.map(s=>s.name);
+          const module=c.hallModules.profile.id,doors=showArt||module==='industria'?1:0;
           return show('paintings')===showArt && show('graffiti')===showArt && !show('xylophone') &&
             !show('xylostick-left')&&!show('xylostick-right')&&!show('foxr')&&
             !!show('Punto de encuentro')&&!states.some(k=>['doors','panoballs'].includes(k))&&
             !!show('Guía · '+c.hallModules.profile.heading)&&
             !!show('Ventana · '+c.hallModules.profile.heading)===!showArt&&
             !root.getObjectByName('Estaciones del módulo').children.some(o=>o.name.startsWith('Estación · '))&&
-            c.raycontrol.states['module-portals'].colliderMesh.filter(m=>m.name.startsWith('Acceso · ')).length===3&&
-            c.raycontrol.states['module-portals'].colliderMesh.filter(m=>/^door/.test(m.name)).length===3;
+            c.raycontrol.states['module-portals'].colliderMesh.filter(m=>m.name.startsWith('Acceso · ')).length===doors&&
+            c.raycontrol.states['module-portals'].colliderMesh.filter(m=>/^door/.test(m.name)).length===doors &&
+            c.raycontrol.states['module-portals'].colliderMesh.filter(m=>m.userData.destination).length===(showArt?2:module==='turismo'?3:0) &&
+            !!root.getObjectByName('Información · '+c.hallModules.profile.heading);
         },art),id);
+        await cover(id);
       };
       await checkHall('artes',true);
       async function target(name,approach=false){
@@ -155,8 +179,9 @@ async function run(){
       await delay(320);await target('Sala grupal');
       await wait('document.querySelector("#workspace-access")?.open');
       await ui('#workspace-access button');
-      await target('doorC',true);await check('retrato','draw');await back();
+      await b.evaluate('smartTwinViewer.context.hallModules.select("artes")');await delay(600);
       await portal('retrato');await check('retrato','draw');
+      assert.equal(await b.evaluate('smartTwinViewer.context.raycontrol.states["module-portals"].colliderMesh.filter(m=>m.userData.destination && m.visible).length'),2);
       await click([795,410]);
       const count=await b.evaluate('smartTwinViewer.context.workshop.items.length');
       assert(count>3);
@@ -165,9 +190,12 @@ async function run(){
       await back();await portal('paisaje');await check('paisaje','draw');
       assert(await b.evaluate('smartTwinViewer.context.workshop.items.length>100'));
       await back();await size(390,844,true);
-      await portal('angel');await check('angel','pen3d');
+      await b.call(()=>{const c=smartTwinViewer.context;c.cameraRig.position.set(-3,0,3.7);c.camera.rotation.set(0,Math.PI/2,0,'YXZ');c.resetCollisionPose();});await delay(450);
+      await target('doorB');await check('angel','pen3d');
       assert(await b.evaluate('smartTwinViewer.context.workshop.surfaceMode && smartTwinViewer.context.room===2'));
-      await back();await choose('turismo');await checkHall('turismo',false);
+      await back();
+      assert.equal(await b.evaluate('smartTwinViewer.context.raycontrol.states["module-portals"].colliderMesh.filter(m=>m.userData.destination && m.visible).length'),2);
+      await choose('turismo');await checkHall('turismo',false);
       await ui('.lobby-nav>button:nth-child(2)');
       await ui('.lobby-choices [data-guide="reception"]');
       await guideButton(605,580);await guidePage('plaza');
@@ -184,22 +212,32 @@ async function run(){
       await b.call(()=>smartTwinViewer.context.panoramaTour.exit());
       await wait('smartTwinViewer.context.room===0 && !smartTwinViewer.context.panoramaTour.active');
       await size(1600,825);
+      await b.evaluate('smartTwinViewer.context.hallModules.select("turismo")');await delay(500);
+      await checkHall('turismo',false);
       for(const name of ['agropecuaria','alimentos','educacion']){
         await choose(name);await checkHall(name,false);
-        await portal('web');await check('web','select');await back();
+        assert(await b.evaluate('smartTwinViewer.context.editorRoots.hall.getObjectByName("Información · "+smartTwinViewer.context.hallModules.profile.heading).visible'));
       }
       await choose('industria');await checkHall('industria',false);
+      await b.screenshot('industrial-lobby');
       await approachGuide();await guideButton(605,580);await guidePage('medicion');
-      await guideButton(700,74);await check('medicion','distance');await back();
-      await portal('medicion');await check('medicion','distance');
-      await back();await portal('web');await check('web','select');await back();
-      await portal('bodega');
+      const before=await b.evaluate('smartTwinViewer.context.cameraRig.position.toArray()');
+      await guideButton(700,74);
+      assert.deepEqual(await b.evaluate('smartTwinViewer.context.cameraRig.position.toArray()'),before);
+      await b.call(()=>{const c=smartTwinViewer.context;c.cameraRig.position.set(-1.86,0,-4.5);c.camera.rotation.set(0,0,0);c.resetCollisionPose();});
+      await delay(450);
+      assert(await b.evaluate('smartTwinViewer.context.editorRoots.hall.getObjectByName("Información · Bodega Industrial").visible'));
+      await b.screenshot('industrial-door');
+      await target('doorC');
       await wait('window.smartTwinViewer?.context.publicSceneId==="vr-robot-dispatch" && document.body.classList.contains("ready")');
+      await delay(650);
+      assert(await b.evaluate('smartTwinViewer.context.scene.getObjectByName("Información · Bodega Industrial").visible'));
+      await b.screenshot('industrial-warehouse');
       await ui('.lobby-return');
       await wait('window.smartTwinViewer?.getStats().moduleId==="industria" && document.body.classList.contains("ready")');
       await choose('hall');
       assert(await b.evaluate('!smartTwinViewer.getStats().moduleId && smartTwinViewer.context.editorRoots.hall.getObjectByName("paintings").visible && smartTwinViewer.context.editorRoots.hall.getObjectByName("xylophone").visible && smartTwinViewer.context.editorRoots.hall.getObjectByName("Portal panorámico 1").visible'));
-    });
+    }).catch(err=>{console.error(report.exceptions.slice(-2),report.consoleErrors.slice(-2),report.pageText?.slice(-400));throw err;});
     assert.deepEqual(report.exceptions,[]);
     console.log('OK · Seis módulos y vuelta a Hello');
   }finally{await fixture.close();}

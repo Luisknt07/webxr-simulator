@@ -1,4 +1,5 @@
 import {hallId,lobbyFor,destinations,stationSlots,projectSlots} from '../../../modules/lobbies.js';
+import {arrivalGuide} from '../../../packages/navigation-ui/FloatingGuide.js';
 import {mountLobbyPortals} from '../../../packages/navigation-ui/LobbyPortals.js';
 import {openArtActivity} from '../../../packages/tools/collaboration/src/WorkshopActivity.js';
 
@@ -56,6 +57,7 @@ export default class SharedLobby {
     ctx.resetCollisionPose?.();
   }
   dispose(){
+    this.arrival?.dispose();this.arrival=null;
     this.portals?.dispose();this.portals=null;
     this.profile=null;
     this.linkRequest=null;
@@ -65,8 +67,26 @@ export default class SharedLobby {
     const {ctx,editor,workshop:w}=this.studio;
     const profile=this.current();
     if(!profile || editor.loadingProject){
-      if(this.portals)this.dispose();return;
+      if(this.portals)this.dispose();
+      const project=editor.currentProject;
+      const key=project && !editor.active && !editor.initializing && !editor.loadingProject &&
+        !editor.transientPractice && !editor.practiceController && !ctx.panoramaTour?.active &&
+        !((project.catalogOriginal?.sceneId===hallId || project.id==='public-'+hallId) && editor.roomId==='hall') &&
+        [project.id,editor.projectGeneration,editor.roomId].join('/');
+      if(this.arrival && this.arrivalKey!==key)this.dispose();
+      if(!key)return;
+      if(!this.arrival){
+        const level=editor.getSceneEntries().find(item=>item.id===editor.roomId);
+        const text=editor.demoWarehouse?.missionTablet?.guideInstruction || project.description ||
+          (editor.roomId==='photogrammetry' && editor.document.studio?.lobby==='artes' ?
+            lobbyFor('artes').guide.angel : 'Explora este nivel y selecciona los objetos para interactuar. Consulta Controles para moverte o Taller para añadir anotaciones.');
+        this.arrival=arrivalGuide(ctx,ctx.scene,level?.name||project.name,text);
+        this.arrivalKey=key;
+      }
+      this.arrival.update(!ctx.studioMenuOpen&&!ctx.drivingVehicle&&!w.gesture);
+      return;
     }
+    if(this.arrival)this.dispose();
     const individual=!this.studio.room && !!editor.document.studio?.lobby;
     const key=[profile.id,editor.projectGeneration,w.sketchEnabled,w.meterEnabled,individual].join('/');
     if(!this.portals || key!==this.key){
@@ -92,7 +112,7 @@ export default class SharedLobby {
         }).catch(()=>{if(this.linkRequest===check)this.studio.message('No se pudieron consultar los proyectos enlazados.');});
       }
     }
-    this.portals.show(!ctx.workshopToolActive&&!ctx.panoramaTour?.active&&!ctx.studioMenuOpen,true);
+    this.portals.show(!ctx.panoramaTour?.active,true);
   }
   async visit(id){
     const s=this.studio,w=s.workshop,task=this.slots.find(row=>row?.id===id);

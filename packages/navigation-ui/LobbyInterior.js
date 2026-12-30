@@ -57,7 +57,8 @@ export function interior(root,profile,consoleFace,mounts){
   const inset=new THREE.Mesh(new THREE.CircleBufferGeometry(2.52,96),new THREE.MeshBasicMaterial({map}));
   inset.position.set(.89,.004,-.98);inset.rotation.x=-Math.PI/2;
   inset.name='Pavimento · estaciones';root.add(inset);
-  for(const [i,[x,,z]] of mounts.entries()){
+  for(const [i,mount] of mounts.entries()){
+    const [x,,z,bubble]=mount;
     const r=i===1?.62:.36;
     ground(x,z,r);
     round(x,z,.05,r+.03,r+.03,.098,base);
@@ -75,6 +76,56 @@ export function interior(root,profile,consoleFace,mounts){
     round(x,z,.984,r+.04,r+.02,.033,steel);
     round(x,z,1.008,r*.77,r*.77,.018,brass,true);
     round(x,z,1.02,r*.735,r*.735,.013,base);
+    // The three original white supports are baked into the hall mesh.
+    // Give every unused support a physical exhibit, never a second link.
+    if(!bubble)exhibit(x,z,i);
+  }
+  function exhibit(x,z,i){
+    const oak=linear('#ce965c'),paper=linear('#f5dfaf'),orange=linear('#f68331'),navy=linear('#17688c');
+    const block=(dx,y,dz,w,h,d,c)=>box(x+dx,1.027+y,z+dz,w,h,d,c);
+    function parcel(dx,y,dz,w,h,d){
+      block(dx,y+h/2,dz,w,h,d,oak);
+      block(dx,y+h/2,dz,.04,h+.003,d+.003,paper);
+      block(dx+w*.245,y+h*.66,dz+d/2,w*.24,h*.3,.004,light);
+      for(let n=0;n<6;n++)block(dx+w*(.16+n*.031),y+h*.66,dz+d/2+.003,.003,h*.23,.002,base);
+    }
+    if(profile.id==='industria' || profile.id==='alimentos'){
+      if(i===0){
+        for(const dx of [-.19,0,.19])block(dx,.035,0,.065,.07,.39,wood);
+        for(let j=-2;j<=2;j++)block(0,.08,j*.083,.47,.02,.073,oak);
+        for(const dx of [-.111,.111])for(const dz of [-.091,.091])parcel(dx,.09,dz,.21,.18,.17);
+        parcel(0,.27,0,.29,.21,.24);
+      }else if(i===1){
+        for(const dx of [-.4,0,.4])for(const dz of [-.18,.18])block(dx,.32,dz,.027,.64,.027,navy);
+        for(const y of [.04,.31]){
+          block(0,y,0,.83,.035,.39,orange);
+          for(const dx of [-.2,.2])parcel(dx,y+.018,0,.32,.217,.29);
+        }
+        for(const dx of [-.397,.397])block(dx,.61,0,.026,.026,.375,navy);
+      }else{
+        for(const dx of [-.21,.21])for(const dz of [-.12,.12])block(dx,.10,dz,.037,.2,.037,steel);
+        for(const dz of [-.16,.16])block(0,.2,dz,.59,.074,.026,navy);
+        for(let j=-5;j<=5;j++)batch(new THREE.CylinderBufferGeometry(.023,.023,.3,12),x+j*.053,1.251,z,linear('#c6d4dc'),new THREE.Euler(Math.PI/2,0,0));
+        parcel(.055,.247,0,.23,.19,.206);
+      }
+    }else if(profile.id==='educacion'){
+      for(let j=0;j<4;j++){
+        const spin=new THREE.Euler(0,.16*Math.sin(i+j),0);
+        for(const h of [0,.065])box(x,1.033+j*.078+h,z,.36,.012,.26,[navy,orange,brass,wood][(i+j)%4],spin);
+        box(x,1.065+j*.078,z,.35,.055,.24,paper,spin);
+      }
+    }else if(profile.id==='agropecuaria'){
+      round(x,z,1.155,.14,.2,.255,linear('#be7754'));
+      round(x,z,1.28,.215,.215,.04,wood);
+      for(let j=0;j<14;j++){
+        const a=j*2.4;
+        batch(new THREE.SphereBufferGeometry(1,10,7).scale(.046,.19,.066),x+.13*Math.cos(a),1.41+.1*rand(),z+.13*Math.sin(a),
+          linear(['#54844b','#90b347','#2b6641'][j%3]),new THREE.Euler(0,-a,-.88*rand(),'YXZ'));
+      }
+    }else{
+      round(x,z,1.07,.22,.22,.085,wood);
+      batch(new THREE.TorusKnotBufferGeometry(.206,.048,80,9),x,1.432,z,brass,new THREE.Euler(0,i,.24));
+    }
   }
   // Reception desk, with a bevel behind the panel instead of a floating card.
   const {x,y,z}=consoleFace.position;
@@ -107,7 +158,7 @@ export function interior(root,profile,consoleFace,mounts){
       }
     }
   }
-  foliage(7.27,-6.17,1.9);foliage(-3.35,-6.58,1.46);
+  foliage(7.27,-6.17,1.9);foliage(-3.6,-6.56,1.18);
   // Give the slatted screens a solid edge, including the deep ticker recess.
   box(-5.38,2.08,-.85,.66,4.16,3.32,base);
   box(4.60,2.14,-7.19,6.42,4.28,.10,wood);

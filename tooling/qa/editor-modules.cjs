@@ -64,8 +64,32 @@ async function run(){
       assert.deepEqual(result.modules,['sector.arts']);
       assert.match(result.path,/\/modules\/artes\/projects\//);
       assert(result.hideTours && result.hideEquipment);
-      for(const name of ['workshop.board','workshop.facility','workshop.browser','museo.painting'])assert(result.ids.includes('library:'+name),name);
+      for(const name of ['workshop.board','workshop.facility','workshop.browser','museo.painting','museo.portal','museo.info'])assert(result.ids.includes('library:'+name),name);
       for(const name of ['museo.panorama','conveyor.straight','warehouse.scanner'])assert(!result.ids.includes('library:'+name),name);
+      const info=await browser.call(async()=>{
+        const e=context.editor;
+        await e.placeResource(e.resourceBrowser.resources.find(item=>item.id==='library:museo.info'));
+        return {name:e.selected?.name,behaviors:e.document.getBehaviors(e.selected).map(item=>item.type)};
+      });
+      assert.match(info.name,/Panel informativo/);
+      assert(info.behaviors.length>0);
+      const origin=await browser.evaluate('context.editor.roomId');
+      await browser.evaluate('context.editor.studioTools.newScene({name:"Segunda sala"}).then(()=>true)');
+      await browser.call(()=>{
+        const e=context.editor;e.renderAssets();
+        e.resourceBrowser.place(e.resourceBrowser.resources.find(item=>item.id==='library:museo.portal'));
+      });
+      await wait('!!document.querySelector(".ed-scene-catalog [name=tour-target]")');
+      assert.equal(await browser.evaluate('document.querySelector("[name=tour-target]").value'),origin);
+      assert.equal(await browser.evaluate('document.querySelector("[name=tour-entrance]").value'),'portal');
+      await browser.screenshot('portal-picker');
+      await browser.evaluate('document.querySelector(".ed-tour-group button.primary").click()');
+      await wait('!document.querySelector(".ed-scene-catalog[open]") && !context.editor.pastingObject');
+      const pair=await browser.call(source=>{
+        const e=context.editor,t=e.studioTools;
+        return [source,e.roomId].map(room=>t.levelPortals(room).filter(p=>p.visible && p.config.destination==='project').map(p=>p.object.name));
+      },origin);
+      assert(pair.every(list=>list.length===1 && list[0].startsWith('Portal · ')),JSON.stringify(pair));
       if(reduced) {
         assert.deepEqual(report.consoleErrors,[]);
         assert.deepEqual(report.responses.filter(r=>r.status>=400),[]);

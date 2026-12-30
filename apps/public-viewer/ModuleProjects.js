@@ -208,14 +208,14 @@ export function mountModuleProjects({state, launch, activity, tool, preview, wor
     links.hidden=form.elements.base.value!=='lobby' || !!(state().backend && !state().user);
     if(links.hidden)return;
     links.querySelector('p').textContent=targets.length?
-      'Cada portal puede abrir un proyecto de este módulo o conservar su estación original.':
-      'Cuando tengas otro proyecto en el módulo, podrás enlazarlo aquí. Por ahora se mantienen las tres estaciones originales.';
+      'Elige qué puertas azules abrirán otros proyectos del módulo. Deja sin enlace las que no necesites.':
+      'Cuando tengas otro proyecto en el módulo, podrás enlazarlo aquí. Se mantienen las actividades originales.';
     if(!targets.length)return;
     current.stations.forEach((id,index)=>{
       const label=document.createElement('label'),select=document.createElement('select');
       label.textContent='Portal '+(index+1);
       const station=current.activities.find(item=>item.id===id);
-      select.add(new Option(station.title+' · Original',''));
+      select.add(new Option(['warehouse','surface'].includes(station.tool)?station.title+' · Original':'Sin enlace adicional',''));
       for(const row of targets)select.add(new Option(row.title,row.id));
       select.value=selected[index] ?? editing?.links?.[index] ?? '';
       label.append(select);inputs.append(label);

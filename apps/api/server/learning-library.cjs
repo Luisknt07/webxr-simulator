@@ -4,7 +4,7 @@ const {randomUUID,createHash}=require('node:crypto');
 const {ApiError}=require('./validation');
 const {lobbies}=require('../../../modules/lobbies.js');
 const {moduleLibrary}=require('../../public-viewer/ModuleLibrary.mjs');
-const {inventory,definitions,validateProjects,projectView,taskKey,checkMission}=require('../../../packages/project-model/shared/library-rules.mjs');
+const {upgradeCatalogue,inventory,definitions,validateProjects,projectView,taskKey,checkMission}=require('../../../packages/project-model/shared/library-rules.mjs');
 
 const key=id=>'project-library:'+id;
 const digest=value=>createHash('sha256').update(value).digest('hex');
@@ -26,7 +26,7 @@ class LearningLibrary {
   }
   stored(id){
     const row=this.db.prepare('SELECT value FROM studio_settings WHERE key=?').get(key(id));
-    return row && JSON.parse(row.value);
+    return row && upgradeCatalogue(id,JSON.parse(row.value));
   }
   editor(id){
     const profile=this.profile(id);

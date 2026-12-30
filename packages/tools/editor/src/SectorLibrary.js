@@ -12,7 +12,7 @@ export function resourceSector(resource) {
   }
   const id=resource.id.replace(/^library:/,'');
   if(/^museo\.(painting|graffiti|xylophone)$/.test(id))return 'sector.arts';
-  if(/^museo\.(portal|panorama|teleport)$/.test(id))return 'sector.tourism';
+  if(/^museo\.(panorama|teleport)$/.test(id))return 'sector.tourism';
   if(/^(workshop|interface|environment|signage|museo)\./.test(id))return '';
   if(resource.category==='education')return 'sector.education';
   if(['industrial','racks','products','simulationtools'].includes(resource.category) ||

@@ -200,7 +200,7 @@ export default class StudioTools {
             doc.setBehaviors(object, doc.getBehaviors(object).map(config => config.type === 'portal'
               ? {...config, destination: 'project', room: to.index, stopId, enabled: true} : config));
           } else object = await insert(kind, origin, to, false);
-          if (needsReturn) await insert('panorama', targetId, from, true);
+          if (needsReturn) await insert(kind==='portal'?'portal':'panorama', targetId, from, true);
           current();
           doc.commit();
         } catch (error) {
