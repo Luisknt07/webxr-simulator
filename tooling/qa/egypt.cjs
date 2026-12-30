@@ -55,9 +55,11 @@ async function run(live){
         assert.deepEqual(await b.call(()=>{
           const d=document.querySelector('.egypt-tour');
           const box=d.querySelector('iframe').getBoundingClientRect();
-          return [d.querySelector('iframe').src,d.querySelector('header a').href,d.querySelector('select').value,
-            d.querySelectorAll('iframe').length,box.width>=innerWidth-1 && box.height>innerHeight*.55,d.scrollWidth<=innerWidth];
-        }),[item.embed,item.url,item.id,1,true,true]);
+          const iframe=d.querySelector('iframe');
+          return [iframe.src,d.querySelector('select').value,d.querySelectorAll('iframe').length,
+            d.querySelectorAll('a').length,[...iframe.sandbox].filter(s=>/^allow-(popups|top-navigation)/.test(s)),
+            box.width>=innerWidth-1 && box.height>innerHeight*.55,d.scrollWidth<=innerWidth,location.hash];
+        }),[item.embed,item.id,1,0,[],true,true,'#demostracion/turismo/egipto']);
         if(live){
           await wait('!document.querySelector(".egypt-tour [role=status]")',27000);
           // The cross-origin load event precedes the first rendered panorama.
@@ -122,12 +124,24 @@ async function run(live){
       await ui('.egypt-levels');
       await ui('[data-level=egipto-menna]');
       await frame(visits[3]);
+      // Retry a failed switch inside the same dialog after connectivity returns.
+      const connection=offline=>b.send('Network.emulateNetworkConditions',{
+        offline,latency:0,downloadThroughput:-1,uploadThroughput:-1
+      });
+      await connection(true);
+      await wait('!navigator.onLine',4000);
+      await ui('.egypt-tour footer button:first-of-type');
+      assert(await b.evaluate('!document.querySelector(".egypt-tour :is(iframe,a)") && !!document.querySelector(".egypt-tour [role=status] button")'));
+      await connection(false);
+      await wait('navigator.onLine',4000);
+      await ui('.egypt-tour [role=status] button');
+      await frame(visits[2]);
       await ui('.egypt-tour header button');
       await wait('!document.querySelector(".egypt-tour") && !smartTwinViewer.context.publicDialogOpen');
       assert.equal(await b.evaluate('smartTwinViewer.getStats().frameErrors'),0);
     });
     assert.deepEqual(report.exceptions,[]);
-    console.log('OK · Biblioteca, 13 recorridos, portal, regreso, recarga y control táctil');
+    console.log('OK · Biblioteca, 13 recorridos, portal, regreso, recarga, control táctil y reconexión interna');
   }catch(error){
     console.error(report.exceptions.slice(-2),report.consoleErrors.slice(-2),report.screenshots.slice(-2));
     throw error;

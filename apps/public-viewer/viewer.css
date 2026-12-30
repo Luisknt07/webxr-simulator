@@ -784,12 +784,11 @@ body:has(.viewer-capture-pause) :is(.scenario-gallery,.welcome-screen){padding-b
   background:#071f27;color:#fff;border:none;margin:0;padding:0;box-sizing:border-box;
   font:500 15px/1.35 "Segoe UI",system-ui,sans-serif;
 }
-.egypt-tour[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+.egypt-tour[open]{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto}
 .egypt-tour::backdrop{background:#071f27}
 .egypt-tour :is(header,footer){display:flex;gap:12px;align-items:center;padding:12px max(18px,env(safe-area-inset-right)) 12px max(18px,env(safe-area-inset-left))}
 .egypt-tour header{padding-top:max(12px,env(safe-area-inset-top));border-bottom:1px solid #416570}
-.egypt-tour :is(button,select,header a){border:1px solid #527681;background:#113640;color:white;font:inherit;font-weight:600;min-height:44px;padding:8px 14px;border-radius:12px;cursor:pointer;white-space:nowrap;text-decoration:none;box-sizing:border-box}
-.egypt-tour header a{display:flex;align-items:center;color:#ffe2aa}
+.egypt-tour :is(button,select){border:1px solid #527681;background:#113640;color:white;font:inherit;font-weight:600;min-height:44px;padding:8px 14px;border-radius:12px;cursor:pointer;white-space:nowrap;text-decoration:none;box-sizing:border-box}
 .egypt-tour select{min-width:0;flex:1;padding-right:24px;text-overflow:ellipsis}
 .egypt-tour section {position:relative;background:#0c2931;min-height:0}
 .egypt-tour section div {position:absolute;inset:42% auto auto 50%;transform:translateX(-50%);width:max-content;max-width:84%;padding:14px;border-radius:14px;background:#092932;z-index:1;text-align:center}
@@ -799,26 +798,25 @@ body:has(.viewer-capture-pause) :is(.scenario-gallery,.welcome-screen){padding-b
 .egypt-tour footer div {flex:1;min-width:0}
 .egypt-tour footer strong{color:#ffda97;font-size:14px}
 .egypt-tour footer span{display:block;color:#e3f5f6;margin:3px 0}
-.egypt-tour footer a{font-size:13px;color:#92ded4}
+.egypt-tour footer small{font-size:12px;color:#a7c3c8}
 .egypt-tour footer button:last-child{background:#87e7d1;color:#042529}
 .egypt-tour button:disabled{opacity:.45;cursor:default}
-.egypt-tour :is(button:enabled,a,select):hover{border-color:#91fee4;filter:brightness(1.13)}
+.egypt-tour :is(button:enabled,select):hover{border-color:#91fee4;filter:brightness(1.13)}
 .egypt-tour :focus-visible{outline:3px solid #ffd88b;outline-offset:2px}
 @media(max-width:700px){
   .egypt-tour :is(header,footer){gap:7px;padding-inline:9px}
-  .egypt-tour header{display:grid;grid-template-columns:1fr auto}
-  .egypt-tour header select{grid-column:1/-1;grid-row:2;width:100%}
-  .egypt-tour header button{justify-self:start}
-  .egypt-tour :is(button,header a){padding:7px 10px;font-size:14px}
-  .egypt-tour footer{display:grid;grid-template-columns:1fr auto auto;font-size:13px}
+  .egypt-tour :is(button,select){padding:7px 10px;font-size:14px}
+  .egypt-tour footer{display:grid;grid-template-columns:minmax(0,1fr) auto auto;font-size:13px}
   .egypt-tour footer div{display:contents}
+  .egypt-tour footer small{overflow-wrap:anywhere;text-wrap:balance}
   .egypt-tour footer :is(strong,span){grid-column:1/-1;margin:0}
   .egypt-tour footer strong{font-size:12px}
 }
 @media(max-height:550px){
-  .egypt-tour header{display:flex;padding-block:4px}
+  .egypt-tour header{padding-block:4px}
   .egypt-tour footer{display:flex;padding-block:4px}
   .egypt-tour footer div{display:block}
-  .egypt-tour footer :is(strong,span){display:none}
-  .egypt-tour :is(button,select,header a){min-height:36px;font-size:13px;padding:5px 7px}
+  .egypt-tour footer :is(span,small){display:none}
+  .egypt-tour footer strong{font-size:12px}
+  .egypt-tour :is(button,select){min-height:36px;font-size:13px;padding:5px 7px}
 }

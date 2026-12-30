@@ -1,5 +1,3 @@
-import {source} from './catalog.mjs';
-
 // Keep a single cross-origin viewer alive. The tour provider owns the camera
 // inside the frame. The lobby keeps its own pose and input on return.
 export function openVisit(ctx,items,id){
@@ -19,11 +17,6 @@ export function openVisit(ctx,items,id){
     node.onclick=run;
     return node;
   }
-  function link(parent,text,href){
-    const node=el(parent,'a',text);
-    node.target='_blank';node.rel='noopener noreferrer';node.href=href;
-    return node;
-  }
   const bar=el(dialog,'header');
   const back=action(bar,'← Volver',close);
   const select=el(bar,'select');
@@ -31,15 +24,14 @@ export function openVisit(ctx,items,id){
   items.forEach((item,i)=>{
     el(select,'option',String(i+1).padStart(2,'0')+' · '+item.title).value=item.id;
   });
-  const direct=link(bar,'Abrir original ↗',items[0].url);
   const stage=el(dialog,'section');
   const footer=el(dialog,'footer');
   const notes=el(footer,'div');
   const credit=el(notes,'strong'),tip=el(notes,'span');
-  link(notes,'Fuente de la selección ↗',source);
+  el(notes,'small','Selección de Generación Estudiantil');
   const prev=action(footer,'←',()=>show(select.selectedIndex-1));
   prev.setAttribute('aria-label','Visita anterior');
-  const next=action(footer,'Siguiente →',()=>show(select.selectedIndex+1));
+  const next=action(footer,'Siguiente visita →',()=>show(select.selectedIndex+1));
   let closed=false,timer;
   function close(){
     if(closed)return;
@@ -55,9 +47,10 @@ export function openVisit(ctx,items,id){
     if(!item || closed)return;
     clearTimeout(timer);
     select.selectedIndex=index;
-    direct.href=item.url;
     prev.disabled=index===0;
     next.disabled=index===items.length-1;
+    prev.title=items[index-1]?.title || '';
+    next.title=items[index+1]?.title || '';
     credit.textContent=item.detail+' · '+item.provider;
     tip.textContent=item.guide;
     stage.replaceChildren();
@@ -77,14 +70,15 @@ export function openVisit(ctx,items,id){
     frame.referrerPolicy='strict-origin-when-cross-origin';
     frame.allowFullscreen=true;
     frame.allow='fullscreen; xr-spatial-tracking; gyroscope; accelerometer';
-    frame.setAttribute('sandbox','allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-pointer-lock');
+    // Visits stay inside the project. No pop-ups or top-level navigation.
+    frame.setAttribute('sandbox','allow-scripts allow-same-origin allow-forms allow-pointer-lock');
     frame.onload=()=>{
       if(!frame.isConnected)return;
       clearTimeout(timer);
       status.remove();
     };
-    frame.onerror=()=>{if(frame.isConnected)retry('El visor no respondió. También puedes abrir el original.');};
-    timer=setTimeout(()=>retry('La carga tarda más de lo habitual. Puedes abrir el original.'),20000);
+    frame.onerror=()=>{if(frame.isConnected)retry('No se pudo cargar la visita. Comprueba tu conexión e inténtalo de nuevo.');};
+    timer=setTimeout(()=>retry('La carga tarda más de lo habitual. Puedes esperar o volver a intentarlo.'),20000);
     frame.src=item.embed;
     stage.append(frame);
   }
