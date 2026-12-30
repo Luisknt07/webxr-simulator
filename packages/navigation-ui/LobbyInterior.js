@@ -89,7 +89,34 @@ export function interior(root,profile,consoleFace,mounts){
       block(dx+w*.245,y+h*.66,dz+d/2,w*.24,h*.3,.004,light);
       for(let n=0;n<6;n++)block(dx+w*(.16+n*.031),y+h*.66,dz+d/2+.003,.003,h*.23,.002,base);
     }
-    if(profile.id==='industria' || profile.id==='alimentos'){
+    if(profile.id==='egipto'){
+      const stone=linear('#e4b777'),grain=linear('#ab7543'),gold=linear('#ffd478');
+      const pyramid=(x0,y,z0,r,t,h,c)=>batch(new THREE.CylinderBufferGeometry(t,r,h,4),
+        x+x0,1.027+y+h/2,z+z0,c,new THREE.Euler(0,Math.PI/4,0));
+      if(i===0){
+        for(let j=0;j<20;j++)pyramid(0,.016*j,0,.34-j*.017,.323-j*.017,.016,stone.clone().multiplyScalar(.88+rand()*.21));
+        pyramid(0,.32,0,.018,0,.024,gold);
+      }else if(i===1){
+        block(0,.027,0,.82,.054,.46,grain);
+        for(const side of [-1,1]){
+          const dx=side*.239;
+          for(let j=0;j<7;j++)block(dx,.084+j*.058,0,.318-j*.011,.058,.21-j*.012,j%2?stone:oak);
+          block(dx,.475,0,.285,.032,.17,grain);
+          block(dx,.502,0,.304,.022,.188,gold);
+          for(const s of [-1,1])block(dx+s*.065,.243,.123,.018,.36,.018,brass);
+          pyramid(side*.137,.054,.18,.044,.024,.32,stone);
+          pyramid(side*.137,.374,.18,.024,0,.052,gold);
+        }
+        block(0,.328,0,.27,.082,.13,stone);
+        block(0,.379,0,.28,.024,.157,navy);
+      }else{
+        block(0,.036,0,.27,.072,.27,grain);
+        block(0,.097,0,.212,.05,.212,stone);
+        pyramid(0,.122,0,.115,.069,.52,oak);
+        pyramid(0,.642,0,.069,0,.104,gold);
+        for(let j=0;j<7;j++)block(0,.18+j*.061,.079-j*.0038,.048-j*.003,.018,.009,grain);
+      }
+    }else if(profile.id==='industria' || profile.id==='alimentos'){
       if(i===0){
         for(const dx of [-.19,0,.19])block(dx,.035,0,.065,.07,.39,wood);
         for(let j=-2;j<=2;j++)block(0,.08,j*.083,.47,.02,.073,oak);

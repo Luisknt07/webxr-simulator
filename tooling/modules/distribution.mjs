@@ -44,6 +44,7 @@ export function planDistribution(root,ids) {
 // runtime still owns its own shared geometry, materials and panorama loader.
 export function publicFile(name,selected) {
   const has=id=>selected.some(row=>row.id===id);
+  if(name.startsWith('modules/turismo/projects/egipto/'))return has('sector.tourism');
   if(name==='cover.jpg')return has('sector.logistics-industrial');
   const scene=/^projects\/smarttwin\/(?:scenes|previews)\/([a-z0-9-]+)\.(?:json|png)$/.exec(name);
   if(scene && !['original-hall','catalog'].includes(scene[1]))return selected.some(row=>row.scenes.includes(scene[1]));

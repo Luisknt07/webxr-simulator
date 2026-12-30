@@ -252,6 +252,7 @@ function makePlan(root, application, compilation, fresh = false) {
     add('covers/alimentos.jpg', 'modules/alimentos/cover.jpg');
     add('covers/educacion.jpg', 'modules/educacion/cover.jpg');
     add('covers/turismo.jpg', 'modules/turismo/cover.jpg');
+    add('modules/turismo/projects/egipto/portada.jpg','modules/turismo/projects/egipto/portada.jpg');
     for(const stop of require('../../packages/museography/catalog.mjs').stops){
       const image='modules/turismo/projects/museo/'+stop.slug+'.webp';
       add('covers/museo-'+stop.slug+'.webp',image);

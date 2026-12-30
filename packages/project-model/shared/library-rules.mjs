@@ -99,7 +99,7 @@ export function materialize(source,view){
     const levels=row.levels.filter(level=>pool.has(level.id)).map(level=>({...(base?.levels.find(l=>l.id===level.id)||pool.get(level.id)),...level}));
     if(!levels.length || (row.mode!=='open' && !levels.some(item=>item.id==='lobby')))continue;
     results.push({...base,...row,levels,src:levels[0].src,image:levels[0].image,
-      template:levels[0].id==='lobby' && row.id!=='museo',detail:base?.detail || 'Proyecto del módulo'});
+      template:levels[0].id==='lobby' && base?.template!==false && row.id!=='museo',detail:base?.detail || 'Proyecto del módulo'});
   }
   return results;
 }

@@ -45,7 +45,9 @@ function timber(g,w,h,pitch){
 function crest(g,id,x,y,size,color){
   g.save();g.translate(x,y);g.scale(size/100,size/100);
   g.strokeStyle=color;g.lineWidth=5;g.lineJoin='round';g.lineCap='round';
-  if(id==='industria'){
+  if(id==='egipto'){
+    g.stroke(new Path2D('M-49 30L-10 -33L28 30ZM-10 -33L-4 30M15 8L30 -16L53 30H28M-49 41H53'));
+  }else if(id==='industria'){
     g.stroke(new Path2D('M0 -45L40 -23V23L0 45 -40 23V-23ZM-40 -23L0 0 40 -23M0 0V45M-20 -34L20 -11V9'));
   }else if(id==='agropecuaria'){
     g.stroke(new Path2D('M0 45V-6Q-2 -43 39 -43Q43 -4 0 -5M0 21Q-43 20 -42 -19Q0 -20 0 21'));
@@ -105,15 +107,17 @@ export function dressHall(root,profile,assets,face,mounts,publicView){
       g.fillStyle='#302a25';g.fillRect(0,0,512,192);
       g.fillStyle='#ffe4b8';g.fillRect(2,2,508,188);
     }),9.51,3.18,8.065,1.94,-1.71,-west);
-    const tourism=profile.id!=='industria';
+    const tourism=profile.id!=='industria' && !profile.mural;
     const map=tourism?assets.pano5small:new THREE.TextureLoader().load(
-      publicView?'cover.jpg':'modules/turismo/assets/smart-twin-cover.jpg');
+      profile.mural || (publicView?'cover.jpg':'modules/turismo/assets/smart-twin-cover.jpg'));
     const view=surface('Ventana · '+profile.heading,map,9.37,3.05,8.045,1.94,-1.71,-west);
     if(tourism)view.userData.sharedTexture=true;
     else {map.encoding=THREE.sRGBEncoding;map.anisotropy=4;}
     const uv=view.geometry.attributes.uv;
     // The panorama's authored Y is inverted. Crop both views rather than stretching.
-    for(let i=0;i<uv.count;i++)uv.setY(i,.5+(uv.getY(i)-.5)*(tourism?-.65:.57));
+    const center=profile.mural ? .57 : .5;
+    const scale=profile.mural ? .65 : tourism ? -.65 : .57;
+    for(let i=0;i<uv.count;i++)uv.setY(i,center+(uv.getY(i)-.5)*scale);
     for(const z of [-3.28,-.14]){
       const seam=new THREE.Mesh(new THREE.BoxBufferGeometry(.075,3.11,.046),new THREE.MeshBasicMaterial({color:0x191e25}));
       seam.position.set(8.024,1.94,z);root.add(seam);

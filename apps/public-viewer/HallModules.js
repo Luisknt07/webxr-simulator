@@ -1,3 +1,6 @@
+import {accessibleVisits,egyptHall} from '../../modules/turismo/projects/egipto/catalog.mjs';
+import {openVisit} from '../../modules/turismo/projects/egipto/Visit.js';
+import {lobbyPath} from './WelcomeNavigation.mjs';
 import {museumVisit} from '../../packages/museography/MuseumVisit.js';
 import {museumStop} from '../../packages/museography/catalog.mjs';
 import {canVisit} from './ProjectPolicy.mjs';
@@ -50,7 +53,12 @@ export function mountHallModules(browser,options){
   let project=ctx.libraryProject;
   const defaultProject=p=>ctx.defaultLobby?.(p);
   const profiles=()=>local?[profile]:lobbies.filter(p=>lobbyFor(p.id,features()) && (p===profile || defaultProject(p)!==null));
-  let linked=[],museum;
+  let linked=[],museum,tour;
+  const egypt=()=>profile?.id==='turismo' && project?.id==='egipto';
+  const visits=()=>profile?.id==='turismo'?accessibleVisits(project,id=>canVisit(project,id)):[];
+  const explore=button(nav,'Visitas',showLevels);
+  explore.className='egypt-levels';
+  explore.hidden=true;
   const museumRooms=()=>project.levels.filter(level=>canVisit(project,level.id) &&
     (level.id!=='museo-panorama'||ctx.sceneFeatures?.tour360!==false)).map(l=>museumStop(l.id)).filter(Boolean);
   function startMuseum(id){
@@ -60,6 +68,7 @@ export function mountHallModules(browser,options){
   }
   const entries=()=>[
     ...(project?.levels||[]).filter(level=>level.activity?.tool==='museum'&&canVisit(project,level.id)).map(l=>l.activity),
+    ...visits(),
     ...linked,
     ...destinations(profile,features()).filter(row=>canVisit(project,row.id) &&
       (!empty || ['web','board','medicion'].includes(row.id)))
@@ -100,7 +109,11 @@ export function mountHallModules(browser,options){
     const stop=museum?.id;
     museum?.dispose();museum=null;
     if(profile?.id==='turismo' && project?.id==='museo' && museumRooms().length)startMuseum(stop);
-    else portals.set(profile,resolved,empty,extra);
+    else if(egypt()){
+      const hall=egyptHall(visits());
+      portals.set(hall.profile,hall.slots);
+    }else portals.set(profile,resolved,empty,extra);
+    explore.textContent=project?.mode==='missions'?'Visitas y misiones':'Visitas';
     toggle.textContent=(local?.name||project?.title||profile?.name||'Módulos')+'  ▾';
     menu.replaceChildren();
     if(profile){
@@ -112,7 +125,7 @@ export function mountHallModules(browser,options){
       }).dataset.projects=profile.id;
       if(!empty&&!museum)button(menu,'Guía de estaciones',guide).dataset.guide='reception';
       const tool=profile.id==='turismo'?'scanner':profile.id==='industria'?'game':null;
-      if(!local && !museum && tool && ctx.openModuleTool && (tool!=='game'||canVisit(project,'game'))){
+      if(!local && !museum && !egypt() && tool && ctx.openModuleTool && (tool!=='game'||canVisit(project,'game'))){
         const link=button(menu,tool==='scanner'?'Escáner 3D':'Modo juego',()=>{
           expand(false);
           ctx.desktopLook.unlock();
@@ -121,6 +134,7 @@ export function mountHallModules(browser,options){
         link.dataset.activity=tool;
       }
       for(const item of entries()){
+        if(item.tool==='egypt')continue; // All visits are in the level picker.
         const b=button(menu,item.title,()=>visit(item.id));b.dataset.activity=item.id;
         if(item.detail){const small=document.createElement('small');small.textContent=item.detail;b.append(small);}
       }
@@ -167,7 +181,7 @@ export function mountHallModules(browser,options){
       }
       profile=next;museum?.dispose();museum=null;render();
       options.pose();
-      if(!local)history.replaceState(history.state,'','#demostracion'+(profile?'/'+profile.id:'')+(project?.id.startsWith('p-')||project?.id==='museo'?'/'+project.id:''));
+      if(!local)history.replaceState(history.state,'',profile?lobbyPath(profile.id,project?.id):'#demostracion');
     });
   }
   function visit(id){
@@ -181,6 +195,11 @@ export function mountHallModules(browser,options){
       const item=entries().find(row=>row.id===id);
       if(!item || item.screenOnly && ctx.vrMode)return;
       reset();
+      if(item.tool==='egypt'){
+        if(ctx.vrMode)return notice('Sal de la sesión de realidad virtual y abre esta visita en el navegador.');
+        tour=openVisit(ctx,visits(),id);
+        return;
+      }
       if(item.tool==='museum'){
         if(!museum)startMuseum(id);
         museum.set(id);
@@ -261,6 +280,7 @@ export function mountHallModules(browser,options){
     if(back.hidden!==hideBack)back.hidden=hideBack;
     if(!back.hidden && back.textContent!=='← '+profile.name)back.textContent='← '+profile.name;
     if(toggle.hidden===hideBack)toggle.hidden=!hideBack;
+    explore.hidden=!egypt()||!hideBack||ctx.watchingMonitor;
   }
   profile=lobbyFor(options.initial?.id,features());
   if(options.initial && !profile)notice('Activa Sketch en Taller para abrir la Sala de Artes.');
@@ -286,7 +306,7 @@ export function mountHallModules(browser,options){
   };
   ctx.hallModules=api;
   browser.onDispose(()=>{
-    events.abort();nav.remove();museum?.dispose();portals.dispose();delete ctx.hallModules;
+    events.abort();tour?.close();nav.remove();museum?.dispose();portals.dispose();delete ctx.hallModules;
   });
   update();
   return api;

@@ -1,3 +1,4 @@
+import {egyptProject} from '../../modules/turismo/projects/egipto/catalog.mjs';
 import {museumProject} from '../../packages/museography/catalog.mjs';
 import {industrialProjects} from '../../modules/logistica-industrial/projects/library.mjs';
 
@@ -28,7 +29,7 @@ export function moduleLibrary(profile, {scenes=[],user,sceneFeatures}, studies=[
   const [id,title]=projects[profile.id] || ['main',profile.heading];
   group(id,title,profile.subtitle,levels);
   result[0].template=true;
-  if(profile.id==='turismo')result.push(museumProject(sceneFeatures?.tour360!==false));
+  if(profile.id==='turismo')result.push(museumProject(sceneFeatures?.tour360!==false),egyptProject());
   if(profile.id==='industria'){
     levels.push({id:'vr-robot-dispatch',title:'Bodega Industrial',detail:'Logística y robótica',tool:'warehouse',image:'vr-robot-dispatch'});
     group('game','Modo juego','CEDI y Smart Factory',[{id:'game',title:'Modo juego',tool:'scenes',src:'covers/industria.webp'}]);

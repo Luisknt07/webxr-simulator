@@ -235,7 +235,12 @@ async function start(isCurrent, id = PUBLIC_SCENE_ID, profile, local, standard=f
       browser.context.openProjectLevels=(profile,row,choose)=>{
         const picker=byId('level-picker'),ctx=browser.context;
         ctx.publicDialogOpen=true;
-        const release=()=>{ctx.publicDialogOpen=false;ctx.input.reset();};
+        const release=()=>{
+          // The selected level may open another dialog before the queued close event.
+          picker.removeEventListener('close',release);
+          ctx.publicDialogOpen=false;
+          ctx.input.reset();
+        };
         picker.addEventListener('close',release,{once:true});
         ensureProjects().openLevels(row,profile,(next,level)=>{
           if(level)release();

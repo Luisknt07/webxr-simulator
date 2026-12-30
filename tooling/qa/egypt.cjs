@@ -1,0 +1,136 @@
+'use strict';
+// Run against the packaged viewer. Network visits are opt-in. The default
+// checks navigation and URLs without contacting any external service.
+const assert=require('node:assert/strict');
+const {staticServer}=require('../../apps/public-viewer/tests/browser.cjs');
+const {withBrowser,isolateDemoVideo}=require('./workspace-production.cjs');
+const {verifyPublic}=require('../deploy/verify-public.cjs');
+const {visits}=require('../../modules/turismo/projects/egipto/catalog.mjs');
+const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+async function run(live){
+  const fixture=await staticServer(verifyPublic().directory);
+  const report={exceptions:[],consoleErrors:[],responses:[],failedRequests:[],screenshots:[]};
+  fixture.certificate=require('./test-tls.cjs')();
+  fixture.chromeArgs=['--mute-audio','--window-size=1600,900','--screen-info={1920x1080}'];
+  fixture.renderBackend='d3d11';
+  try{
+    await withBrowser(fixture,report,async b=>{
+      await b.send('Emulation.setFocusEmulationEnabled',{enabled:true});
+      await b.send('Network.setBlockedURLs',{urls:['*chopin*','*googlevideo.com/*','*/videoplayback*','*.mp3*','*.m4a*','*.m3u8*',
+        ...(live?[]:['*matterport.com/*','*mpembed.com/*','*mused.*/*'])]});
+      await isolateDemoVideo(b);
+      const wait=(s,timeout=45000)=>b.until(()=>b.evaluate(s),s,timeout);
+      let mobile=false;
+      async function size(touch){
+        mobile=touch;
+        await b.send('Emulation.setDeviceMetricsOverride',{width:touch?390:1600,height:touch?844:825,mobile,deviceScaleFactor:1});
+        await b.send('Emulation.setTouchEmulationEnabled',{enabled:mobile,maxTouchPoints:touch?5:1});
+        await delay(450);
+      }
+      async function click([x,y]){
+        if(mobile){
+          await b.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y,id:1}]});
+          await b.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+        }else{
+          for(const type of ['mousePressed','mouseReleased']){
+            await b.send('Input.dispatchMouseEvent',{type,x,y,button:'left',buttons:type==='mousePressed'?1:0,clickCount:1});
+            await delay(85);
+          }
+        }
+        await delay(420);
+      }
+      const ui=async s=>click(await b.call(q=>{
+        const button=document.querySelector(q);
+        if(!button)throw Error('Sin control '+q);
+        button.scrollIntoView({block:'center'});
+        const r=button.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;
+        if(!r.width||!button.contains(document.elementFromPoint(x,y)))throw Error('Control oculto '+q+' '+document.elementFromPoint(x,y)?.outerHTML.slice(0,90));
+        return [x,y];
+      },s));
+      const ready='window.smartTwinViewer?.context.hallModules?.project?.id==="egipto" && document.body.classList.contains("ready")';
+      const inside='document.querySelector(".egypt-tour")?.open';
+      const frame=async item=>{
+        await wait(inside);
+        assert.equal(await b.evaluate('smartTwinViewer.context.publicDialogOpen'),true);
+        assert.deepEqual(await b.call(()=>{
+          const d=document.querySelector('.egypt-tour');
+          const box=d.querySelector('iframe').getBoundingClientRect();
+          return [d.querySelector('iframe').src,d.querySelector('header a').href,d.querySelector('select').value,
+            d.querySelectorAll('iframe').length,box.width>=innerWidth-1 && box.height>innerHeight*.55,d.scrollWidth<=innerWidth];
+        }),[item.embed,item.url,item.id,1,true,true]);
+        if(live){
+          await wait('!document.querySelector(".egypt-tour [role=status]")',27000);
+          // The cross-origin load event precedes the first rendered panorama.
+          const museum=['egipto-copto','egipto-gayer-anderson'].includes(item.id);
+          await delay(museum?15500:item.id==='egipto-piramide'?9000:item.provider.startsWith('MPEmbed')?5200:2500);
+          await b.screenshot(item.id);
+          if(item.id==='egipto-abu-simbel' || (mobile && item.id==='egipto-menna')){
+            // Click the provider's play control and keep a second image for visual review.
+            await ui('.egypt-tour iframe');
+            await delay(mobile?7500:20000);
+            await b.screenshot(item.id+'-interior');
+          }
+        }
+        console.log(item.id,item.provider);
+      };
+      await size(false);
+      await b.send('Page.navigate',{url:fixture.origin+'/webxr-simulator/#proyectos/turismo'});
+      await wait('!!document.querySelector("[data-project=egipto] .project-card")');
+      await b.screenshot('egipto-biblioteca');
+      await ui('[data-project=egipto] .project-card');
+      assert.equal(await b.evaluate('document.querySelectorAll("#level-picker [data-level]").length'),14);
+      if(live)await delay(3500);
+      await b.screenshot('egipto-niveles');
+      await ui('#level-picker [data-level=egipto-piramide]');
+      await wait(ready,65000);
+      assert.equal(await b.evaluate('location.hash'),'#demostracion/turismo/egipto');
+      for(const [i,item] of visits.entries()){
+        if(i)await ui('.egypt-tour footer button:last-child');
+        await frame(item);
+      }
+      assert(await b.evaluate('document.querySelector(".egypt-tour footer button:last-child").disabled'));
+      await ui('.egypt-tour footer button:first-of-type');
+      assert.equal(await b.evaluate('document.querySelector(".egypt-tour iframe").src'),visits.at(-2).embed);
+      await ui('.egypt-tour header button');
+      await wait('!document.querySelector(".egypt-tour") && !smartTwinViewer.context.publicDialogOpen');
+      await delay(600);
+      await b.screenshot('egipto-recepcion');
+      assert(await b.call(()=>{
+        const c=smartTwinViewer.context;
+        return c.workshop.items.filter(i=>i.kind==='browser').length===2 &&
+          c.raycontrol.states['module-portals'].colliderMesh.filter(o=>o.name.startsWith('door')).length===3;
+      }));
+      await b.call(()=>{
+        const c=smartTwinViewer.context;
+        c.cameraRig.position.set(-1.86,0,-4.5);c.camera.rotation.set(0,0,0);c.resetCollisionPose();
+      });
+      await delay(600);
+      await click(await b.call(()=>{
+        const c=smartTwinViewer.context,door=c.editorRoots.hall.getObjectByName('doorC');
+        const q=door.getWorldPosition(c.camera.position.clone()).project(c.camera);
+        return [(q.x+1)*innerWidth/2,(1-q.y)*innerHeight/2];
+      }));
+      await wait(inside,4500);
+      assert.equal(await b.evaluate('document.querySelector(".egypt-tour iframe").src'),visits[0].embed);
+      await ui('.egypt-tour header button');
+      await size(true);
+      await b.send('Page.reload',{ignoreCache:true});
+      await delay(500);
+      await wait(ready,65000);
+      await delay(700);
+      await b.screenshot('egipto-movil');
+      await ui('.egypt-levels');
+      await ui('[data-level=egipto-menna]');
+      await frame(visits[3]);
+      await ui('.egypt-tour header button');
+      await wait('!document.querySelector(".egypt-tour") && !smartTwinViewer.context.publicDialogOpen');
+      assert.equal(await b.evaluate('smartTwinViewer.getStats().frameErrors'),0);
+    });
+    assert.deepEqual(report.exceptions,[]);
+    console.log('OK · Biblioteca, 13 recorridos, portal, regreso, recarga y control táctil');
+  }catch(error){
+    console.error(report.exceptions.slice(-2),report.consoleErrors.slice(-2),report.screenshots.slice(-2));
+    throw error;
+  }finally{await fixture.close();}
+}
+if(require.main===module)run(process.argv.includes('--live')).catch(error=>{console.error(error.stack);process.exitCode=1;});

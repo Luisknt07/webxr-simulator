@@ -380,3 +380,11 @@ body:not(.scene-active) .study-back,body:is(.immersive,.look-locked) .study-back
 
 .lobby-nav>button{max-width:min(52vw,360px);overflow:hidden;text-overflow:ellipsis}
 #level-title{overflow-wrap:anywhere}
+
+.lobby-nav:has(.egypt-levels:not([hidden])){display:flex;gap:6px}
+.lobby-nav[hidden]:has(.egypt-levels){display:none}
+.lobby-nav>button.egypt-levels{background:#ffce81;color:#142e36;border-color:#ffdfae}
+.lobby-nav>button.egypt-levels:hover{background:#ffe3b7}
+@media(max-width:620px){
+ .lobby-nav:has(.egypt-levels:not([hidden]))>button[aria-expanded]{max-width:58vw;overflow:hidden;text-overflow:ellipsis}
+}

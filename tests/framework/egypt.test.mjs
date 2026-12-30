@@ -1,0 +1,64 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {lobbyFor,portalLayout} from '../../modules/lobbies.js';
+import {moduleLibrary} from '../../apps/public-viewer/ModuleLibrary.mjs';
+import {visits,egyptProject,egyptHall,accessibleVisits,cover} from '../../modules/turismo/projects/egipto/catalog.mjs';
+import {canVisit} from '../../apps/public-viewer/ProjectPolicy.mjs';
+import {createWelcomeNavigation} from '../../apps/public-viewer/WelcomeNavigation.mjs';
+import {definitions,inventory,materialize,validateProjects,projectView,lockReason} from '../../packages/project-model/shared/library-rules.mjs';
+import {publicFile} from '../../tooling/modules/distribution.mjs';
+
+const source=moduleLibrary(lobbyFor('turismo'),{});
+test('Egipto se publica solo en Turismo con una recepción y trece visitas distintas',()=>{
+  assert.deepEqual(source.map(p=>p.id),['tour360','museo','egipto']);
+  assert(!moduleLibrary(lobbyFor('artes'),{}).some(p=>p.id==='egipto'));
+  const project=egyptProject();
+  assert.equal(project.levels.length,14);
+  assert.equal(project.levels[0].id,'lobby');
+  assert.equal(new Set(visits.map(v=>v.id)).size,13);
+  assert.equal(new Set(visits.map(v=>v.embed)).size,13);
+  assert.equal(visits.filter(v=>v.provider==='Digital Giza · Mused').length,2);
+  assert(visits.every(v=>/^https:\/\/(my\.matterport\.com\/show\/|mpembed\.com\/show\/|mused\.com\/es\/guided\/)/.test(v.embed)
+    && v.guide && !v.url.includes('fbclid') && v.src.startsWith('https://')));
+  assert(publicFile(cover,[{id:'sector.tourism'}]));
+  assert(!publicFile(cover,[{id:'sector.arts'}]));
+});
+
+test('el selector y las puertas respetan niveles ocultos, acceso por lobby y misiones',()=>{
+  const rows=definitions(source),row=rows[2];
+  row.mode='lobby';
+  row.levels[2].hidden=true;
+  const resolve=()=>materialize(source,projectView(validateProjects(rows,inventory(source)),()=>false))[2];
+  let project=resolve();
+  assert(!project.template);
+  assert(lockReason(project,project.levels[1],false));
+  assert(canVisit(project,project.levels[1].id));
+  row.mode='missions';
+  Object.assign(row.levels[1],{task:'Observa las figuras',answer:'tres'});
+  row.levels[3].min=10;
+  project=resolve();
+  const list=accessibleVisits(project,id=>canVisit(project,id));
+  assert.equal(list.length,10);
+  assert.deepEqual(list,visits.slice(3));
+  const {doors,bubbles}=portalLayout(egyptHall(list).slots);
+  assert.equal(new Set(doors).size,3);
+  assert(doors.every(d=>list.includes(d)));
+  assert(!bubbles.some(Boolean));
+  assert.equal(portalLayout(egyptHall([]).slots).doors.filter(Boolean).length,0);
+  assert.deepEqual(accessibleVisits({levels:[{id:'otro',url:'https://invalid.test'},{id:visits[1].id,embed:'unsafe'}]},()=>true),[visits[1]]);
+  row.hidden=true;
+  assert.equal(resolve(),undefined);
+});
+
+test('al recargar Egipto se conserva el proyecto y no se acepta una URL arbitraria',async()=>{
+  const loads=[];
+  let route;
+  const nav=createWelcomeNavigation({demoIds:['original-hall'],showScreen(){},stopDemo(){},writeHistory:hash=>route=hash,
+    startDemo:(_,id,profile,local,standard,selection)=>{loads.push([id,profile.id,selection.project]);return {};}});
+  await nav.initial('#demostracion/turismo/egipto');
+  assert.equal(route,'#demostracion/turismo/egipto');
+  await nav.initial('#demostracion/artes/egipto');
+  await nav.initial('#demostracion/turismo/egipto/https://invalid.test');
+  assert.deepEqual(loads,[['original-hall','turismo','egipto']]);
+  await nav.dispose();
+});

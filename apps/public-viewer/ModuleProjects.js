@@ -28,15 +28,16 @@ export function localList(profile) {
   return rows.sort((a,b) => b.created - a.created);
 }
 
-function card(parent, title, detail, action, image) {
+function card(parent, title, detail, action, image, fallback) {
   const item = document.createElement(typeof action === 'string' ? 'a' : 'button');
   item.className='project-card';
   if (typeof action === 'string') item.href = action;
   else { item.type = 'button'; item.onclick = action; }
   const photo = document.createElement('img');
   photo.loading='lazy'; photo.alt=''; photo.decoding='async';
+  photo.referrerPolicy='no-referrer';
+  photo.onerror=()=>{photo.onerror=null;photo.src=fallback || byId('module-photo').src;};
   photo.src=image || byId('module-photo').src;
-  photo.onerror=()=>{photo.onerror=null;photo.src=byId('module-photo').src;};
   const name=document.createElement('strong'), note=document.createElement('small');
   name.textContent=title;note.textContent=detail;
   const arrow=document.createElementNS('http://www.w3.org/2000/svg','svg');
@@ -138,7 +139,7 @@ export function mountModuleProjects({state, launch, activity, tool, preview, wor
           if(level.tool)return tool(level.tool,project);
           return level.activity ? activity(profile,level.activity,project) : study(level.id,project);
         };
-      const item=card(levels,level.title,reason || level.detail || project.title,target,photo(level)||byId('explore-'+profile.id).querySelector('img').src);
+      const item=card(levels,level.title,reason || level.detail || project.title,target,photo(level)||byId('explore-'+profile.id).querySelector('img').src,photo(project));
       item.dataset.level=level.id;
       if(reason){
         item.disabled=!canSolve;

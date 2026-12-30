@@ -10,7 +10,7 @@ import furniture from '../../packages/museography/furniture.cjs';
 
 test('el museo convive con los recorridos y conserva su propia recepción tras administrar',()=>{
   const source=moduleLibrary(lobbyFor('turismo'),{});
-  assert.deepEqual(source.map(p=>p.id),['tour360','museo']);
+  assert.deepEqual(source.map(p=>p.id),['tour360','museo','egipto']);
   const rows=validateProjects(definitions(source),inventory(source));
   const [tour,museum]=materialize(source,projectView(rows,()=>false));
   assert.notEqual(tour.src,museum.src);
