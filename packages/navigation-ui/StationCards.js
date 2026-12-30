@@ -1,0 +1,79 @@
+import {floatingGuide} from './FloatingGuide.js';
+import surfaces from '../tools/collaboration/shared/workshop-surfaces.cjs';
+
+// Keep the centre of each screen, the board and the travel targets free.
+// The cards use the same workshop and travel callbacks as the 3D controls.
+function workshop(ctx){return ctx.workshop || ctx.studio?.workshop;}
+function panel(ctx,kind,id){
+  return workshop(ctx)?.view?.nodes.get(surfaces.itemId(kind,'custom-museum-'+id));
+}
+function use(ctx,id){
+  const w=workshop(ctx);
+  const entry=panel(ctx,id==='board'?'board':'browser',id);
+  if(!entry || !w)return;
+  entry.bar?.setMode('open');
+  if(id==='board'&&!w.editable)return w.studio.message('Para dibujar, entra como participante.');
+  Promise.resolve(w.stationAction(id==='board'?'draw':'browser',entry.item.id))
+    .catch(error=>w.studio.message(error.message));
+}
+
+// Preserve the original gallery's authored positions and captions. During
+// playback replace its passive labels, then put them back for editing.
+export function originalGuide(ctx,hall,meet){
+  const cards=monitorCards(ctx,meet),hidden=[];
+  hall.traverse(node=>{
+    if(!/^infopanel\d+$/.test(node.name)||!node.visible)return;
+    const data=node.userData;
+    const info=(data.editorBehaviors||data.editorDefaultBehaviors)?.find(b=>b.type==='info'&&b.enabled);
+    if(!info?.text)return;
+    const welcome=info.messageType==='welcome';
+    const point=hall.worldToLocal(node.getWorldPosition(node.position.clone()));
+    cards.push({title:info.title,text:info.text,messageType:info.messageType,
+      position:point.toArray(),range:info.revealDistance||4,
+      ...(welcome?{label:'Sala grupal',run:meet}:{})});
+    hidden.push(node);
+    node.visible=false;
+  });
+  const guide=floatingGuide(ctx,hall,cards);
+  return {update:guide.update,dispose(){
+    guide.dispose();
+    for(const node of hidden)node.visible=true;
+  }};
+}
+
+function monitorCards(ctx,meet,profile,slots=[]){
+  const video=slots.find(item=>item?.tool==='web');
+  return [
+    {title:video?.title||'Monitor de vídeo',position:[.06,2.71,-6.98],range:3.35,
+      text:profile?.guide?.web||'Selecciona el monitor para reproducir el vídeo. Usa los controles del reproductor para pausar o avanzar.',
+      enabled:()=>!!panel(ctx,'browser','web'),label:'Usar monitor',run:()=>use(ctx,'web')},
+    {title:'Pantalla compartida',position:[-4.77,1.76,-2.91],range:3.95,
+      text:'Para mostrar una ventana a tu equipo, entra primero a la sala. Si ya están conectados, selecciona la pantalla para iniciar la presentación.',
+      enabled:()=>!!panel(ctx,'browser','presentation'),label:'Sala grupal',run:meet}
+  ];
+}
+
+export function stationCards(ctx,profile,slots,mounts,activate,meet,welcome){
+  const cards=monitorCards(ctx,meet,profile,slots);
+  cards.push({title:profile.heading,text:profile.museum?profile.welcome:welcome,messageType:'welcome',
+    position:[2.19,1.43,2.25],portrait:[.66,1.03,3.31],range:4.12,
+    label:profile.museum?'Ver ficha':'Sala grupal',run:profile.inspect||meet});
+  const board=slots.find(item=>item?.tool==='board');
+  cards.push({title:board?.title||'Pizarra',text:profile.guide.board||'Elige un color y dibuja sobre la cuadrícula. Deshaz un trazo o usa el borrador para corregirlo.',
+    position:[-3.84,2.87,-5.59],range:3.55,label:'Dibujar',run:()=>use(ctx,'board'),
+    enabled:()=>workshop(ctx)?.sketchEnabled&&!!panel(ctx,'board','board')});
+  const measure=slots.find(item=>item?.tool==='measure');
+  if(measure)cards.push({title:measure.title,text:profile.guide[measure.id],position:[-3.78,1.7,-3.24],
+    range:2.45,label:'Medir',run:()=>activate(measure.id),enabled:()=>!!workshop(ctx)?.meterEnabled});
+  if(profile.museum)return cards;
+  mounts.forEach(([x,,z,bubble],i)=>{
+    if(bubble || !profile.exhibits?.[i])return;
+    const [title,text]=profile.exhibits[i];
+    const slot=slots[i];
+    const local=slot && ['board','measure','web'].includes(slot.tool);
+    const label=local?{board:'Dibujar',measure:'Medir',web:'Usar monitor'}[slot.tool]:'';
+    const run=local?()=>activate(slot.id):undefined;
+    cards.push({title,text,position:[x,2.16,z],range:3.15,width:1,label,run});
+  });
+  return cards;
+}

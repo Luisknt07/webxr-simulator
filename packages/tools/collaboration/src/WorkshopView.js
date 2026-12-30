@@ -69,7 +69,8 @@ export default class WorkshopView{
    context.font = '700 54px system-ui';
    context.fillText(welcome ? heading : headings[item.type], 48, 160, 928);
    context.font = '28px system-ui';
-   const detail = welcome ? description : item.type === 'presentation' ? 'Presentación de la sala grupal'
+   const lobbyScreen=item.type==='presentation' && item.showShare && item.id===surfaces.lobbyScreenId;
+   const detail = lobbyScreen ? '' : welcome ? description : item.type === 'presentation' ? 'Presentación de la sala grupal'
     : item.asset ? 'Guía del escenario' : new URL(item.url).hostname;
    const lines = [];
    for (const paragraph of detail.split('\n')) {
@@ -84,6 +85,16 @@ export default class WorkshopView{
     lines.push(line);
    }
    lines.slice(0, 5).forEach((line, index) => context.fillText(line, 48, 223 + index * 37, 928));
+   if (lobbyScreen){
+    const group=!!this.studio.room;
+    const viewOnly=this.studio.ctx?.vrMode || !this.dom?.defaultView?.navigator?.mediaDevices?.getDisplayMedia;
+    context.fillText(viewOnly?'Puedes ver aquí una presentación de tu equipo.':group?'Elige una pestaña o ventana desde el PC para tu grupo.':'Proyecta una pestaña o ventana de este PC aquí.',48,224,920);
+    context.fillText(viewOnly?'Entra en Sala grupal y comparte desde un PC.':group?'Los demás participantes podrán verla en esta pared.':'Para presentar a otras personas, abre Sala grupal.',48,265,920);
+    spatialPanel.round(context,48,386,462,100,24,accentColor);
+    context.fillStyle=surfaces.foregroundColor(accentColor);
+    context.font='650 34px system-ui';
+    context.fillText(viewOnly?'Sala grupal  →':group?'Compartir pantalla  →':'Proyectar aquí  →',79,448,400);
+   }
    if (item.type === 'video') {
     context.font = '600 28px system-ui';
     context.fillText('▶  Reproducir', 48, 495, 928);
@@ -739,7 +750,7 @@ export default class WorkshopView{
   if (entry.local) this.dom.defaultView.URL.revokeObjectURL(entry.local);
  }
  disposeNode(node){this.ink.layers.delete(node);const geometries=new Set(),materials=new Set(),maps=new Set();const inside=o=>{for(;o;o=o.parent)if(o===node)return true;return false;};this.controls=this.controls.filter(o=>!inside(o));node.traverse(o=>{this.billboards.delete(o);if(o.geometry)geometries.add(o.geometry);if(o.userData.browserHomeMap)maps.add(o.userData.browserHomeMap);for(const m of [].concat(o.material||[])){if(m.map)maps.add(m.map);materials.add(m);}});maps.forEach(map=>{if(!this.borrowedMaps.has(map)&&!Array.from(this.videos.values()).some(v=>v.map===map))map.dispose();});geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());if(node.parent)node.parent.remove(node);}
- remove(id){const entry=this.nodes.get(id);if(entry){if(this.workshop.monitorAddress?.id===id)this.workshop.monitorAddress.close();entry.active=false;if(entry.grip?.gesture)entry.grip.end(entry.grip.gesture.input,true);if(entry.node.parent)entry.node.parent.remove(entry.node);this.disposeNode(entry.node);this.stopVideo(id);this.nodes.delete(id);}}
+ remove(id){if(this.workshop.localPresentation?.targetPanelId===id)this.workshop.localPresentation.stop();const entry=this.nodes.get(id);if(entry){if(this.workshop.monitorAddress?.id===id)this.workshop.monitorAddress.close();entry.active=false;if(entry.grip?.gesture)entry.grip.end(entry.grip.gesture.input,true);if(entry.node.parent)entry.node.parent.remove(entry.node);this.disposeNode(entry.node);this.stopVideo(id);this.nodes.delete(id);}}
  // Apply a handoff before the next pointer event, even between frames.
  syncBenches(){
   for(const {bench} of this.nodes.values()){
@@ -805,7 +816,7 @@ export default class WorkshopView{
     if (this.videos.size < 2) this.ensureVideo(entry.item);
    }
    if (entry.item.kind === 'browser' && !this.videos.has(id)) {
-    const presentation = studio.roomPresentation, home = entry.node.userData.browserHomeMap;
+    const presentation = studio.room ? studio.roomPresentation : this.workshop.localPresentation || studio.roomPresentation, home = entry.node.userData.browserHomeMap;
     const element = presentation?.element;
     const ready = element && !element.error && element.readyState >= 2 && element.videoWidth > 0 && element.videoHeight > 0;
     const map = presentation?.targetPanelId === id && ready && presentation.videoTexture || home;

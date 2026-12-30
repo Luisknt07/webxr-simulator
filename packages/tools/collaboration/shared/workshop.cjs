@@ -6,7 +6,7 @@ const surfaces = require('./workshop-surfaces.cjs');
 const objectCount=(items,local=false)=>items.reduce((n,item)=>n+(item.kind==='stroke'||local&&item.canvasFormat?0:1),0);
 const CANVASES={portrait:[.3,.4],square:[.5,.5],landscape:[.8,.6],large:[.6,.8],panorama:[1.2,.6]};
 const MAX_ITEMS=160,MODULES={block:[1,1,1],wall:[2,2.5,.1],floor:[2,.12,2],column:[.3,2.5,.3],beam:[2,.2,.2]};
-const KIND_LIMITS={board:12,browser:12,facility:6,measure:40};
+const KIND_LIMITS={board:12,browser:surfaces.maxBrowsers,facility:6,measure:40};
 const ROOM_PRESENTATION_MONITOR_ID = 'room-presentation-monitor';
 const STATION_VERSION=1,STATION_POSE={position:[-8.5,1.6,2.4],quaternion:[0,.7071067811865475,0,.7071067811865476]},BUILTIN_VIDEO='modules/logistica-industrial/practices/assets/tutorials/cedi-01-guide.mp4';
 function fail(message){throw Error(message);}

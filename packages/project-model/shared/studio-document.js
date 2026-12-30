@@ -137,6 +137,7 @@ function normalize(value) {
       throw new Error('Los portales requieren tres destinos de proyecto válidos o vacíos.');
     if(links.some(Boolean))result.lobbyLinks=links.slice();
   }
+  if (value.lobbyScreens === 1) result.lobbyScreens = 1;
   if (value.demoWorkshopPanels === 1) result.demoWorkshopPanels = 1;
   if(value.moduleData!==undefined){
     if(!plain(value.moduleData)||Object.keys(value.moduleData).length>32)throw new Error('Datos de módulo inválidos.');

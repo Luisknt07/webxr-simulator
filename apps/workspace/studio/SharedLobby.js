@@ -1,6 +1,7 @@
 import {groupRooms} from '../../../packages/museography/catalog.mjs';
 import {museumVisit} from '../../../packages/museography/MuseumVisit.js';
 import {hallId,lobbyFor,destinations,stationSlots,projectSlots} from '../../../modules/lobbies.js';
+import {originalGuide} from '../../../packages/navigation-ui/StationCards.js';
 import {arrivalGuide} from '../../../packages/navigation-ui/FloatingGuide.js';
 import {mountLobbyPortals} from '../../../packages/navigation-ui/LobbyPortals.js';
 import {openArtActivity} from '../../../packages/tools/collaboration/src/WorkshopActivity.js';
@@ -85,10 +86,14 @@ export default class SharedLobby {
       const project=editor.currentProject;
       const key=project && !editor.active && !editor.initializing && !editor.loadingProject &&
         !editor.transientPractice && !editor.practiceController && !ctx.panoramaTour?.active &&
-        !((project.catalogOriginal?.sceneId===hallId || project.id==='public-'+hallId) && editor.roomId==='hall') &&
         [project.id,editor.projectGeneration,editor.roomId].join('/');
       if(this.arrival && this.arrivalKey!==key)this.dispose();
       if(!key)return;
+      const original=editor.roomId==='hall' && (project.catalogOriginal?.sceneId===hallId || project.id==='public-'+hallId);
+      if(!this.arrival && original && ctx.editorRoots?.hall){
+        this.arrival=originalGuide(ctx,ctx.editorRoots.hall,()=>this.studio.open('rooms'));
+        this.arrivalKey=key;
+      }
       if(!this.arrival){
         const level=editor.getSceneEntries().find(item=>item.id===editor.roomId);
         const text=editor.demoWarehouse?.missionTablet?.guideInstruction || project.description ||
@@ -113,8 +118,8 @@ export default class SharedLobby {
       this.portals=mountLobbyPortals(ctx,id=>this.visit(id),()=>this.studio.open('rooms'));
       ctx.meetingModule=profile.id;
       const capabilities=this.studio.client?.capabilities;
-      const rooms=guided && groupRooms(capabilities?.projectLibraries?.turismo,ctx.sceneFeatures?.tour360!==false);
-      if(rooms?.some(stop=>stop.id==='lobby')){
+      const rooms=guided ? groupRooms(capabilities?.projectLibraries?.turismo,ctx.sceneFeatures?.tour360!==false) : [];
+      if(rooms.some(stop=>stop.id==='lobby')){
         const start=room?this.guided?.id:'lobby';
         this.museum=museumVisit(ctx,{rooms,portals:this.portals,user:this.studio.client?.user?.id,
           start,era:room?this.guided?.era:1,host:!room||room.role==='host',
@@ -152,7 +157,7 @@ export default class SharedLobby {
     const room=s.room,profile=this.profile;
     this.busy=true;
     try{
-      if(!room && !s.editor.document.studio?.lobby){s.open('rooms');return;}
+      if(!room && !s.editor.document.studio?.lobby && !['board','measure','web'].includes(task.tool)){s.open('rooms');return;}
       if(!room && task.tool==='project'){
         if(!task.projectId)return s.message('Este proyecto no está disponible para tu cuenta.');
         if(s.editor.dirty)return s.message('Guarda los cambios antes de abrir otro proyecto.');
@@ -178,7 +183,7 @@ export default class SharedLobby {
         return;
       }
       if(task.tool==='web'){
-        const web=w.items.find(row=>row.kind==='browser');
+        const web=w.items.find(row=>row.kind==='browser'&&row.type!=='presentation');
         if(web)await w.stationAction('browser',web.id);else s.open('workshop');
         return;
       }

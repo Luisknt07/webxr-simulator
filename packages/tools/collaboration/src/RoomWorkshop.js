@@ -9,6 +9,7 @@ import {capturePresence} from './AvatarTracking.js';
 import schema from '../shared/workshop.cjs';
 import bindDesktopPanelPointer from '../../../render-three/src/DesktopPanelPointer.cjs';
 import spatialPanel from '../../../render-three/src/SpatialPanel.cjs';
+import LocalPresentation from './LocalPresentation.js';
 import WorkshopView from './WorkshopView.js';
 import WorkshopMonitorAddress from './WorkshopMonitorAddress.js';
 import demoWorkshopPanels from '../../../project-model/shared/demo-workshop-panels.cjs';
@@ -396,6 +397,7 @@ export default class RoomWorkshop{
  }
  activatePanelButton(entry,action) {
   if (!action || !this.canUsePanelControl(action) || !entry?.bar?.activate(action,entry.grip)) return false;
+  if(action.mode && action.mode!=='open' && this.localPresentation?.targetPanelId===entry.item.id)this.localPresentation.stop();
   if (action.id === 'close' && entry.item.kind === 'browser') this.view.stopVideo(entry.item.id);
   if (action.mode && action.mode !== 'open' && entry.item.kind === 'board' &&
       this.selectedId === entry.item.id && ['draw','erase'].includes(this.mode)) this.setMode('select');
@@ -1386,6 +1388,26 @@ export default class RoomWorkshop{
   if (item.type === 'video' && (this.ctx.vrMode || video || !this.onOpenBrowser)) {
    return this.view.activateVideo(item).catch(error => this.studio.message(error.message));
   }
+  if (item.type==='presentation' && item.showShare && item.id===schema.surfaces.lobbyScreenId) {
+   const viewOnly=this.ctx.vrMode || !this.dom?.defaultView?.navigator?.mediaDevices?.getDisplayMedia;
+   if(viewOnly && !this.studio.roomPresentation?.element && !this.localPresentation?.targetPanelId){
+    if(!this.studio.room && this.onRequestRoom)return this.onRequestRoom();
+    if(!this.ctx.vrMode && this.studio.open)return this.studio.open('rooms');
+    return this.studio.message('Puedes ver la pantalla que se comparta desde un PC de la sala.');
+   }
+   if(!this.studio.room){
+    this.localPresentation ||= new LocalPresentation(this);
+    if(this.localPresentation.targetPanelId)return this.localPresentation.stop();
+    return this.localPresentation.start(item.id);
+   }
+   const screen=this.studio.roomMedia?.screen;
+   if(screen && !screen.state().presenterId){
+    if(!screen.canShare() || this.ctx.vrMode)return this.studio.message('Puedes ver aquí la pantalla que se comparta desde un PC.');
+    if(this.studio.roomMedia.status!=='connected')return this.studio.open('rooms');
+    this.studio.editor.hooks.unlock();
+    return screen.toggle(item.id).catch(error=>this.studio.message(error.message));
+   }
+  }
   if (item.type === 'presentation' || this.view.nodes.get(item.id)?.node.userData.browserPresentationActive) {
    if (this.studio.roomPresentation?.element) {
     if (!this.ctx.vrMode) return this.studio.roomPresentation.openExpanded();
@@ -1466,6 +1488,6 @@ export default class RoomWorkshop{
   }
   this.view.cursor(!vr&&this.sketchPanel&&this.meter.active?null:point,this.meter.active?'#ffc33d':this.color,vr&&normal);
  }
- reset(){this.wallStroke=null;this.wallTarget=null;this.meter.clear();this.xrTools.clear();this.paletteBoard=null;this.note=null;this.cancel();this.monitorAddress?.close();this.generation++;this.polling=false;this.mode='select';this.ctx.workshopToolActive=false;this.points=[];this.measurePending=null;this.moving.clear();this.visuals.clear();this.movingAt=0;this.selectedId=null;if(this.view)this.view.clear();if(this.onCloseBrowser)this.onCloseBrowser();}
+ reset(){this.localPresentation?.stop();this.wallStroke=null;this.wallTarget=null;this.meter.clear();this.xrTools.clear();this.paletteBoard=null;this.note=null;this.cancel();this.monitorAddress?.close();this.generation++;this.polling=false;this.mode='select';this.ctx.workshopToolActive=false;this.points=[];this.measurePending=null;this.moving.clear();this.visuals.clear();this.movingAt=0;this.selectedId=null;if(this.view)this.view.clear();if(this.onCloseBrowser)this.onCloseBrowser();}
  dispose(){this.ctx.editorGraffitiArea?.setShared?.(false);this.meter.dispose();this.sketchPanel?.dispose();this.unbindPanelPointer?.();this.reset();this.disposed=true;const ray=this.ctx.raycontrol;for(const [name,state]of [[this.stateName,this.state],[this.controlsName,this.controlsState]])if(ray&&ray.states[name]===state){ray.deactivateState(name);delete ray.states[name];}if(this.view)this.view.dispose();}
 }

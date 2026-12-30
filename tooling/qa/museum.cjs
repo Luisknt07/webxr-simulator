@@ -88,7 +88,19 @@ async function run(){
         await wait('smartTwinViewer.context.museum?.id==='+JSON.stringify(stop.id));
         await delay(650);
         await cover(stop.slug);
-        if(stop.slug==='arqueologia'){
+        if(stop.slug==='recepcion'){
+          const point=await b.call(title=>{
+            const c=smartTwinViewer.context,root=c.editorRoots.hall;
+            const card=root.getObjectByName('Información · '+title);
+            if(!card?.visible || !card.userData.guideActions.includes('Ver ficha'))throw Error('Sin ficha de bienvenida');
+            const panels=[...c.workshop.view.nodes.values()].filter(e=>e.active && e.node.userData.browserPanel);
+            if(!['youtube','presentation'].every(type=>panels.some(e=>e.item.type===type)))throw Error('Faltan monitores del museo');
+            const pos=card.localToWorld(c.camera.position.clone().set(684/960-.5,(352-630)/960,0)).project(c.camera);
+            return [(pos.x+1)*innerWidth/2,(1-pos.y)*innerHeight/2];
+          },stop.title);
+          await click(point);
+          await wait('!document.querySelector(".museum-visit section").hidden');
+        }else if(stop.slug==='arqueologia'){
           await click([800,412]);
           await wait('!document.querySelector(".museum-visit section").hidden');
         }else await control('guide');

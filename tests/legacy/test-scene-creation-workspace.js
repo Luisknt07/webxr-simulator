@@ -80,7 +80,11 @@ async function run() {
     const linked = document.rooms.hall.overrides.find(row => row.id === nativeId).behaviors[0];
     assert.equal(linked.room, 3); assert.equal(linked.destination, 'original');
     const panels = document.rooms.hall.additions.filter(row => row.descriptor.type === 'workshopSurface');
-    assert.deepEqual(panels.map(row => row.behaviors[0].type), ['workshopBoard','workshopBrowser']);
+    assert.deepEqual(panels.map(row => row.behaviors[0].type), ['workshopBoard','workshopBrowser','workshopBrowser']);
+    assert.equal(panels[2].behaviors[0].startMode,'presentation');
+    assert.equal(panels[2].behaviors[0].showShare,true);
+    assert.equal(panels[2].id,'custom-museum-presentation');
+    assert.notDeepEqual(panels[1].position,panels[2].position);
     assert(panels[0].behaviors[0].allowDrawing);
     const monitor = panels[1].behaviors[0];
     assert.equal(monitor.showAddress, false);

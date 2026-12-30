@@ -1,6 +1,11 @@
 export default {
   id:'industria', sector:'sector.logistics-industrial', title:'Industria', name:'Industria y logística',
   accent:'#ffbf48', heading:'Industria y logística', subtitle:'Recepción, control de carga y despacho',
+  exhibits: [
+        ['Carga paletizada','Agrupa las cajas sobre el pallet sin que sobresalgan. Coloca las más pesadas en la base.'],
+        ['Estantería','Los largueros naranjas soportan los pallets. Identifica el pasillo y la altura de cada ubicación.'],
+        ['Transportador','Los rodillos mueven las cajas hacia la clasificación. Compara la anchura de la banda con la base del embalaje.']
+      ],
   stations:['bodega','medicion','web'],
   welcome:'Explora la mesa y el monitor. Para seguir la carga desde la recepción hasta el despacho, entra por la puerta azul de Bodega Industrial.',
   guide:{

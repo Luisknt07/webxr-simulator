@@ -2,6 +2,11 @@ import {atelierPanel} from './functions/atelier/ui.js';
 export default {
   id:'artes', sector:'sector.arts', title:'Artes', name:atelierPanel.title,
   accent:'#ffab85', heading:'Artes', subtitle:'Dibujo, escultura y pintura por capas',
+  exhibits: [
+    ["Forma y espacio","Rodea la pieza. Dibuja primero los espacios vacíos y después el contorno."],
+    ["Volumen y luz","Observa la curva de la escultura desde varios ángulos. Busca la zona de luz y la sombra más profunda."],
+    ["Color y contraste","Compara el primer plano y el fondo. Prueba a reducir el contraste de las formas lejanas."]
+  ],
   stations:['retrato','angel','paisaje'],
   welcome:'Las esferas abren los estudios de Retrato y Paisaje. Cruza la puerta azul para pintar la escultura de El Ángel.',
   guide:{

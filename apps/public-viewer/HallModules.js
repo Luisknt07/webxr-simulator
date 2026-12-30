@@ -199,7 +199,9 @@ export function mountHallModules(browser,options){
       }
       if(item.tool==='warehouse'||item.tool==='scene')return travel(item.scene);
       if(item.tool==='board' && !ctx.room){
-        notice('La pizarra está en la pared izquierda. Acércate y selecciona un lápiz para dibujar.');
+        const board=stations.find(s=>s.id==='board');
+        if(board && w.sketchEnabled)await go(0,board);
+        else notice('La pizarra no está disponible en esta sala.');
         return;
       }
       if(item.tool==='measure'){
@@ -208,7 +210,8 @@ export function mountHallModules(browser,options){
         return;
       }
       if(item.tool==='web'){
-        notice('El monitor está junto a la puerta del fondo. Acércate para usarlo.');
+        if(stations.some(s=>s.id==='web'))await controls.focusMonitor();
+        else notice('El monitor no está disponible en esta sala.');
         return;
       }
       const index=options.names.indexOf(item.room);
@@ -249,7 +252,7 @@ export function mountHallModules(browser,options){
     }
     const away=!!(ctx.room || activity || ctx.workshopToolActive || ctx.panoramaTour?.active);
     // A local interaction does not leave the hall. Keep its exhibits visible.
-    portals.show(!!profile && !busy && !options.blocked() && !ctx.panoramaTour?.active);
+    portals.show(!busy && !options.blocked() && !ctx.panoramaTour?.active);
     museum?.show(!ctx.room&&!busy&&!options.blocked()&&!ctx.panoramaTour?.active);
     const hidden=!!(ctx.vrMode||ctx.publicDialogOpen||ctx.panoramaTour?.active||options.blocked()||busy || (!profile && away));
     if(nav.hidden!==hidden)nav.hidden=hidden;

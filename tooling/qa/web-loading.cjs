@@ -842,31 +842,16 @@ async function checkHallTools(b,mobile) {
     const tool=document.querySelector('[data-tour-tool="workshop"]'),rect=tool.getBoundingClientRect();
     ctx.editorRoots.hall.traverse(node=>{
       if(node.userData.editorDefaultBehaviors?.some(item=>item.type==='info')) signs.push(node.name);
-      if(node.name.startsWith('Mensaje · ')&&node.visible) active.push(node.name);
+      if(node.name.startsWith('Información · ')&&node.visible) active.push(node.name);
     });
     return {visible:tool.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2)),signs: new Set(signs).size,active,panels:ctx.workshop.items.map(i=>i.kind),spray:!!ctx.desktopController.getObjectByName('spray')};
   });
   assert(controls.visible,'No se ve el acceso al taller.');
   assert.equal(controls.signs,16);
-  assert(controls.active.includes('Mensaje · Sala principal') && controls.spray);
-  assert.deepEqual(controls.panels,['board','browser']);
+  assert(controls.active.includes('Información · Sala principal') && controls.spray);
+  assert.deepEqual(controls.panels,['board','browser','browser']);
   assert(!await b.evaluate('!!document.querySelector(".studio-station-browser iframe")'),'YouTube se cargó antes de llegar al taller.');
-  // Visit each section. Checking metadata alone would miss the original
-  // regression where the authored signs existed but no cards were rendered.
-  const rendered = await b.call(async ()=>{
-    const ctx=smartTwinViewer.context,seen=new Set();
-    for (const [x,z] of [[-3.6,-5.5],[.55,-2.3],[5.5,-5],[6.7,.2],[6,3.9],[2,5.4],[-3.6,3.6],[-3.5,-.9],[1.35,-4.95]]) {
-      ctx.cameraRig.position.set(x,.002,z);
-      ctx.cameraRig.updateWorldMatrix(true,true);
-      await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
-      ctx.editorRoots.hall.traverse(node=>{
-        if (!node.name.startsWith('Mensaje · ') || !node.visible || !node.material.map?.image?.width) return;
-        seen.add(node.parent.name);
-      });
-    }
-    return [...seen];
-  });
-  assert.equal(rendered.length,controls.signs,'Monitores visibles '+rendered.join(', '));
+  await require('./hall-guides.cjs').checkHallGuides(b);
   const go = async label=>{
     await b.call(name=>{
       document.querySelector('[data-tour-tool="workshop"]').click();
@@ -1543,8 +1528,8 @@ async function run() {
               await b.until(()=>b.call(()=>{
                 const c=smartTwinViewer.context;
                 let welcome=0;
-                c.editorRoots.hall.traverse(o=>{if(o.name==='Mensaje · Sala principal' && o.visible)welcome++;});
-                return welcome === 1 && !c.workshop.blocked && c.workshop.projectSurfaces.size === 2 &&
+                c.editorRoots.hall.traverse(o=>{if(o.name==='Información · Sala principal' && o.visible)welcome++;});
+                return welcome === 1 && !c.workshop.blocked && c.workshop.projectSurfaces.size === 3 &&
                   c.workshop.sketchEnabled && c.workshop.mode==='select' && !c.workshop.items.some(i=>i.label==='Solo en sonido');
               }),'Missing or duplicated hall panels after returning from '+room,6000);
               if (room==='photogrammetry') await checkAmbient(b,'hall','ogg/forest.ogg');

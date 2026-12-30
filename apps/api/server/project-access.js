@@ -369,7 +369,9 @@ class ProjectAccess {
       const source=this.service.modules.packagedScene(scene.id) ||
         JSON.parse(fs.readFileSync(path.join(this.service.projectionsDir || path.join(__dirname, '../../../projects/smarttwin/scenes'), scene.id + '.json'), 'utf8'));
       const result=source.project; const safe = publicExamples.project(result.document, scene); this.exampleProjects.set(sceneId, safe); if (this.exampleProjects.size > 2) this.exampleProjects.delete(this.exampleProjects.keys().next().value);}
-    return {...copy(this.exampleProjects.get(sceneId)),moduleId:this.sceneModule(sceneId)};
+    const project = {...copy(this.exampleProjects.get(sceneId)),moduleId:this.sceneModule(sceneId)};
+    if(sceneId==='original-hall')project.document=require('../../../packages/project-model/shared/original-gallery.cjs').withStations(project.document);
+    return project;
   }
   publicProject(sceneId) {
     if ((this.service.publicSceneId || this.previewAllExamples()) && !this.service.modules.visibleScene(sceneId)) fail(404,'Escenario no disponible.','not_found');

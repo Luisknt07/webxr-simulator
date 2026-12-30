@@ -158,7 +158,7 @@ export function mountPublicControls(browser, {
     button.type = 'button';
     button.textContent = station.label;
     button.dataset.station = station.id;
-    listen(button, 'click', () => {if (station.id === 'web') focusMonitor();else {closeMenu();visit(station);}});
+    listen(button, 'click', () => {if (station.id === 'web' || station.id === 'presentation') focusMonitor(station.id);else {closeMenu();visit(station);}});
     destinations.appendChild(button);
   }
   const pen3d = byId('menu-sketch-3d'), measure = byId('menu-measure');
@@ -247,6 +247,7 @@ export function mountPublicControls(browser, {
     if (!focus) return;
     camera.zoom = focus.zoom;
     camera.updateProjectionMatrix();
+    ctx.watchingMonitor=false;
     document.body.classList.remove('watching-monitor');
     focus = null;
   }
@@ -264,16 +265,16 @@ export function mountPublicControls(browser, {
     camera.zoom = Math.min(focus.zoom, maxWidth * 2 * focus.distance * Math.tan(camera.fov * Math.PI / 360) / focus.width);
     camera.updateProjectionMatrix();
   }
-  async function focusMonitor() {
+  async function focusMonitor(id='web') {
     closeMenu();
     releaseTourInput();
     endFocus();
-    await openMonitor();
-    if (!events.signal.aborted) framePlayer();
+    await openMonitor(museum?id:undefined);
+    if (!events.signal.aborted) framePlayer(null,id==='presentation');
   }
-  function framePlayer(board) {
+  function framePlayer(board,presentation=false) {
     if (ctx.vrMode || ctx.room !== 0) return;
-    const panel = board || [...ctx.workshop.view.nodes.values()].find(row=>row.item.kind==='browser' && row.item.type!=='presentation');
+    const panel = board || [...ctx.workshop.view.nodes.values()].find(row=>row.item.kind==='browser' && (row.item.type==='presentation')===presentation);
     const screen = board ? panel.planes.find(face=>face.userData.workshopBoard) : panel?.node.userData.browserPanel;
     if (!screen) return;
     screen.updateWorldMatrix(true,false);
@@ -284,10 +285,11 @@ export function mountPublicControls(browser, {
     if (distance > 6 || camera.getWorldDirection(eye.clone()).dot(center.sub(eye).normalize()) < .99) return;
     const width = screen.geometry.boundingBox.getSize(eye.clone()).x * screen.getWorldScale(eye.clone()).x;
     focus = {panel,eye:eye.clone(),zoom:camera.zoom,rotation:camera.quaternion.clone(),width,distance};
-    if(!board)document.body.classList.add('watching-monitor');
+    ctx.watchingMonitor=!board;
+    document.body.classList.toggle('watching-monitor',ctx.watchingMonitor);
     fitMonitor();
   }
-  listen(byId('menu-monitor'), 'click', focusMonitor);
+  listen(byId('menu-monitor'), 'click', ()=>focusMonitor());
   listen(byId('menu-bench'),'click',async()=>{
     closeMenu();releaseTourInput();endFocus();
     if(ctx.vrMode||ctx.drivingVehicle){notice('Acércate a la mesa a pie para tomar el metro.');return;}
@@ -342,7 +344,7 @@ export function mountPublicControls(browser, {
         eye:camera.getWorldPosition(eye).toArray(),
         heading:camera.quaternion.toArray(),
         anchor:ctx.desktopFlight ? ctx.desktopFlightAnchor?.position.toArray() : null,
-        watching:focus?.panel.item.kind==='browser',board:focus?.panel.item.kind==='board'?focus.panel.item.id:undefined,overview:overview()
+        watching:focus?.panel.item.kind==='browser',presentation:focus?.panel.item.type==='presentation',board:focus?.panel.item.kind==='board'?focus.panel.item.id:undefined,overview:overview()
       };
     },
     restore(data) {
@@ -363,7 +365,7 @@ export function mountPublicControls(browser, {
       camera.quaternion.fromArray(data.heading).normalize();
       ctx.cameraRig.updateWorldMatrix(true,true);
       ctx.resetCollisionPose?.();
-      if (data.watching) framePlayer();
+      if (data.watching) framePlayer(null,!!data.presentation);
       const board=ctx.workshop?.view.nodes.get(data.board);
       if(board?.item.kind==='board')framePlayer(board);
     }
@@ -451,6 +453,6 @@ export function mountPublicControls(browser, {
     if (tour.view?.ctx === ctx) tour.dispose();
     tools.remove();
   });
-  return {openMenu, closeMenu, menuToggle, endFocus, framePlayer, frameBench, releaseTourInput, update, connectScene, syncTools,
+  return {openMenu, closeMenu, menuToggle, endFocus, focusMonitor, framePlayer, frameBench, releaseTourInput, update, connectScene, syncTools,
     beforeRender(time) {features?.sync();updateAudio();fitMonitor();sceneDrone.update(time);guide?.frame(time);}, afterRender:delta=>publicXRFrame(ctx,delta)};
 }

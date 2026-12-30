@@ -29,13 +29,17 @@ async function run(){
    }
    await completeAvatarOnboarding(b);
    await b.until(()=>b.evaluate('!!context.studio.room&&!!context.studio.meeting.joined&&!!context.meetingModule'),'Sin sala compartida',30000);
+   await b.until(()=>b.evaluate('context.studio.workshop.items.filter(i=>i.kind==="browser").length===2'),'Faltan los monitores del lobby',10000);
    const info=await b.call(()=>{
       const c=context,s=c.studio,h=c.editorRoots.hall;
       return {role:s.room.role,module:c.meetingModule,saved:s.meeting.joined,name:s.room.name,id:s.room.id,code:s.room.code,
+       screens:[...s.workshop.view.nodes.values()].filter(e=>e.item.kind==='browser'&&e.node.userData.browserPanel&&e.active)
+         .map(e=>[e.item.id,e.item.type]),
        paintings:h.getObjectByName('paintings').visible,xylo:h.getObjectByName('xylophone').visible,
        portals:s.meeting.slots.map(a=>a?.id),position:c.cameraRig.position.toArray(),
        reception:h.getObjectByName('Guía · '+s.meeting.profile.heading)?.userData.lobbyPage};
    });
+   assert.deepEqual(info.screens,[['surface:browser:custom-museum-web','youtube'],['surface:browser:custom-museum-presentation','presentation']]);
    assert.equal(info.module,moduleId);assert.equal(info.saved,moduleId);
    if(museum){
      assert.equal(info.name,'Museo Virtual');

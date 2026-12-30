@@ -2,6 +2,7 @@
 
 const descriptorType = 'workshopSurface';
 const width = 2.4;
+const maxBrowsers = 12;
 const kinds = {
   board: {type: 'workshopBoard', label: 'Pizarra interactiva', width, height: 1.4},
   browser: {type: 'workshopBrowser', label: 'Monitor web y presentaciones', width, height: 1.35},
@@ -114,4 +115,5 @@ function savedSurfaces(room, includeHidden = false) {
   return result;
 }
 
-module.exports = {descriptorType, width, kinds, definitions, kindOf, parseId, itemId, savedSurfaces, welcomeStyle, boardBackground, foregroundColor};
+const lobbyScreenId=itemId('browser','custom-museum-presentation');
+module.exports = {lobbyScreenId, maxBrowsers, descriptorType, width, kinds, definitions, kindOf, parseId, itemId, savedSurfaces, welcomeStyle, boardBackground, foregroundColor};

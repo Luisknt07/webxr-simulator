@@ -331,6 +331,67 @@ test('a shared-room observer cannot open the address editor or change the monito
  w.dispose();
 });
 
+test('the lobby screen uses the named room target and expands an incoming presentation without starting capture',async()=>{
+ const {w,studio,dom}=fixture();
+ const id=schema.surfaces.lobbyScreenId;
+ const gallery=require('../../packages/project-model/shared/original-gallery.cjs');
+ const screen=schema.projectItem(id,gallery.workshopStations().find(s=>s.id==='presentation').behavior,'host');
+ const calls=[];
+ dom.defaultView={navigator:{mediaDevices:{getDisplayMedia(){throw Error('Do not use local capture in a group');}}}};
+ studio.room={id:'meeting',role:'participant'};
+ studio.editor.hooks={unlock(){}};
+ let presenterId;
+ studio.roomMedia.screen={canShare:()=>true,state:()=>({presenterId}),toggle:async panel=>calls.push(panel)};
+ studio.roomMedia.status='connected';
+ await w.openBrowser(screen);
+ assert.deepEqual(calls,[id]);
+ presenterId='someone-else';
+ studio.roomPresentation={element:{},openExpanded(){calls.push('expand');}};
+ await w.openBrowser(screen);
+ assert.deepEqual(calls,[id,'expand']);
+ studio.ctx.vrMode=true;
+ await w.openBrowser(screen);
+ assert.deepEqual(calls,[id,'expand']);
+ w.dispose();
+});
+
+test('leaving the lobby while the browser picker is open discards a late capture',async()=>{
+ const {default:LocalPresentation}=require('../../packages/tools/collaboration/src/LocalPresentation.js');
+ const video=new EventTarget();
+ let resolve,stopped=0;
+ video.pause=()=>{};
+ const win=new EventTarget();
+ win.navigator={mediaDevices:{getDisplayMedia:()=>new Promise(done=>resolve=done)}};
+ const local=new LocalPresentation({ctx:{},studio:{editor:{hooks:{unlock(){},clearKeyboard(){}}}},
+   dom:{defaultView:win,createElement:()=>video}});
+ const ready=local.start(schema.surfaces.lobbyScreenId);
+ local.stop();
+ resolve({getTracks:()=>[{stop(){stopped++;}}]});
+ await ready;
+ assert.equal(stopped,1);
+ assert.equal(local.element,null);
+ assert.equal(local.targetPanelId,null);
+});
+
+test('the presentation screen upgrades existing lobbies once and preserves a removed or authored monitor',()=>{
+ const gallery=require('../../packages/project-model/shared/original-gallery.cjs');
+ const demo=behaviorSchema.studio.demoWorkshopPanels;
+ const source={studio:{version:1,lobby:'artes'},rooms:{hall:{overrides:[],additions:[]}}};
+ const upgraded=demo.migrate(source);
+ const screens=upgraded.rooms.hall.additions;
+ assert.equal(source.rooms.hall.additions.length,0);
+ assert.deepEqual(screens.map(s=>s.behaviors[0].startMode),['video','presentation']);
+ const projector=screens[1];
+ assert.equal(schema.surfaces.itemId('browser',projector.id),schema.surfaces.lobbyScreenId);
+ assert(schema.isPresentationTarget(schema.projectItem(schema.surfaces.lobbyScreenId,projector.behaviors[0],'host')));
+ screens.pop();
+ upgraded.studio=behaviorSchema.studio.normalize(upgraded.studio);
+ assert.equal(demo.migrate(upgraded).rooms.hall.additions.length,1,'do not resurrect deleted equipment');
+ const changed={...projector,id:'custom-my-screen',position:[1,2,3]};
+ const saved={...source,rooms:{hall:{overrides:[],additions:[changed]}}};
+ assert.deepEqual(gallery.withStations(saved,true).rooms.hall.additions.filter(s=>s.behaviors[0].startMode==='presentation'),[changed]);
+});
+
 test('only the demos have a sample video and the editor can replace or clear it',()=>{
  const gallery=require('../../packages/project-model/shared/original-gallery.cjs');
  const {behavior,objectId}=gallery.workshopStations().find(s=>s.id==='web');

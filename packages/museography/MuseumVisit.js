@@ -147,7 +147,10 @@ export function museumVisit(ctx,options){
     if(disposed||!rooms.includes(target)||!eras[stage]||current===target&&era===stage)return;
     if(current!==target){
       quiz=false;compact=false;feedback='';angle=0;scale=1;cool=false;silence();
-      portals.set({museum:true,instruments:id==='lobby'||id==='museo-pinturas',accent:'#edbe80',stations:[],guide:{}},museumDoors(rooms,id));
+      portals.set({museum:true,heading:target.title,welcome:target.text,inspect:()=>{
+        if(ctx.vrMode){speak();return;}
+        ctx.desktopLook?.unlock();ctx.input?.reset();opened=true;compact=false;quiz=false;paint();
+      },instruments:id==='lobby'||id==='museo-pinturas',accent:'#edbe80',stations:[],guide:{}},museumDoors(rooms,id));
     }
     current=target;era=stage;
     desk?.dispose();display?.dispose();

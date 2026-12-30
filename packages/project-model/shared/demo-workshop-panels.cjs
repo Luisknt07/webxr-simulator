@@ -2,13 +2,7 @@
 
 const {KIND_LIMITS, STATION_POSE, stationItems, surfaces} = require('../../tools/collaboration/shared/workshop.cjs');
 const roomId = 'hall';
-// Public defaults only. Editing a template or opening a saved project must
-// preserve the owner's monitor source and permissions.
-const defaultMonitor = Object.freeze({
-  title: 'Monitor web', startMode: 'video', startUrl: 'https://www.youtube.com/watch?v=0aEWOrRry9A',
-  showAddress: false, showGuide: false, showShare: false,
-  homeHeading: 'Monitor web', homeText: 'Selecciona este monitor en el editor para añadir un enlace de video.'
-});
+const {defaultMonitor, withStations} = require('./original-gallery.cjs');
 const objectIds = {board: 'custom-demo-workshop-board', browser: 'custom-demo-workshop-browser', facility: 'custom-demo-facility-plan'};
 const surfaceIds = Object.fromEntries(Object.entries(objectIds).map(([kind, id]) => [kind, surfaces.itemId(kind, id)]));
 
@@ -18,6 +12,7 @@ function managed(studio, room) {
 
 function migrate(document) {
   const {studio, rooms} = document;
+  if (studio?.lobby && !studio.lobbyScreens) return withStations(document,true);
   const room = rooms?.[roomId];
   if (managed(studio, roomId) || !room || !studio?.groups?.some(group => group.id === 'public-demo-transfer-hall' && group.roomId === roomId)) return document;
 

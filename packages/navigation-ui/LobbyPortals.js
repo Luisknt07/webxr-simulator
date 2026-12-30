@@ -1,4 +1,5 @@
 import {portalLayout} from '../../modules/lobbies.js';
+import {stationCards,originalGuide} from './StationCards.js';
 import {floatingGuide} from './FloatingGuide.js';
 import * as THREE from 'three';
 import bindDesktopPanelPointer from '../render-three/src/DesktopPanelPointer.cjs';
@@ -43,6 +44,7 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
     if(on!==ray.currentStates.includes(state))on?ray.activateState(id):ray.deactivateState(id);
   }
   function clear(){
+    (ctx.workshop||ctx.studio?.workshop)?.localPresentation?.stop();
     syncState(name,false);enabled=false;
     hints?.dispose();hints=null;
     for(const undo of restore.splice(0).reverse())undo();
@@ -57,7 +59,10 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
   }
   function set(next,slots,empty=false,extra=[]){
     clear();profile=next;
-    if(!next)return;
+    if(!next){
+      if(!empty)hints=originalGuide(ctx,hall,meet);
+      return;
+    }
     ctx.editorXylophone?.releaseHeld();
     for(const obj of objects){
       if(next.museum && (obj.name==='paintings'||next.instruments&&obj.name.startsWith('xylo')))continue;
@@ -94,11 +99,9 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
         delete ball.userData.destination;
       });
     }
-    const cards=[{title:next.heading,text:welcome,messageType:'welcome',position:[2.32,1.45,2.25],range:3.85}];
-    const stations={web:[.98,1.5,-6.75],board:[-3.37,1.46,-4.49],measure:[-3.38,1.14,-3.32]};
-    for(const item of slots){
-      if(item && stations[item.tool])cards.push({title:item.title,text:next.guide[item.id],position:stations[item.tool],range:2.75});
-    }
+    const cards=stationCards(ctx,next,slots,mounts,activate,meet,welcome);
+    const destination=item=>({title:item.title,text:item.guide||next.guide[item.id],
+      label:item.tool==='museum'?'Visitar sala':'Entrar',run:()=>activate(item.id)});
     let veneer;
     doors.forEach((door,i)=>{
       if(!door)return;
@@ -112,14 +115,14 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
       }
       const badge=jamb(root,i,item.title,next.accent);
       planes.push(door,badge);keys.set(door,item.id);keys.set(badge,item.id);
-      cards.push({title:item.title,text:item.guide||next.guide[item.id],range:3.6,
-        position:[[-2.85,2.11,-6.84],[-5.3,1.98,4.6],[4.41,1.98,6.36]][i]});
+      cards.push({...destination(item),range:3.6,
+        position:[[-3.03,2.16,-6.84],[-5.3,1.98,4.6],[4.41,1.98,6.36]][i]});
     });
     layout.bubbles.forEach((item,i)=>{
       const ball=balls[[1,2,0][i]];
       if(!item||!ball)return;
       const [x,y,z]=mounts[i],map=portalSkin(ctx,next,i);
-      cards.push({title:item.title,text:next.guide[item.id],position:[x+.72,1.68,z],range:2.1});
+      cards.push({...destination(item),position:[x,2.32,z],range:3.35});
       if(map)ball.material.uniforms.tex.value=map;
       if(!['artes','turismo'].includes(next.id))owned.push(map);
       ball.name='Portal · '+item.title;
@@ -131,15 +134,7 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
       label.name='Destino · '+item.title;
       root.add(label);labels.push(label);planes.push(label);keys.set(label,item.id);
     });
-    if(next.id==='industria'){
-      const models=[
-        ['Carga paletizada','Agrupa las cajas sobre el pallet sin que sobresalgan. Coloca las más pesadas en la base.'],
-        ['Estantería','Los largueros naranjas soportan los pallets. Identifica el pasillo y la altura de cada ubicación.'],
-        ['Transportador','Los rodillos mueven las cajas hacia la clasificación. Compara la anchura de la banda con la base del embalaje.']
-      ];
-      mounts.forEach(([x,,z],i)=>cards.push({title:models[i][0],text:models[i][1],position:[x,1.99,z],range:2.45,width:.82}));
-    }
-    if(!next.museum)hints=floatingGuide(ctx,root,cards);
+    hints=floatingGuide(ctx,root,cards);
   }
   // The web monitor is an HTML layer. Give its existing clipper a silhouette
   // for each foreground sphere, so a live iframe cannot swallow a portal click.
@@ -175,7 +170,7 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
       }
     }
     syncState(name,enabled);
-    hints?.update(active());
+    hints?.update(visible && inHall && !ctx.watchingMonitor && !ctx.voicePanelOpen && !ctx.drivingVehicle);
     if(!profile||!sign)return;
     for(const ball of balls)if(ball)ball.visible=enabled && keys.has(ball);
     if(inHall){

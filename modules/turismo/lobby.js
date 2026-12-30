@@ -3,6 +3,11 @@ import samples from '../../packages/project-model/shared/tour-samples.cjs';
 export default {
   id:'turismo', sector:'sector.tourism', title:'Turismo', name:'Turismo y patrimonio', feature:'tour360',
   accent:'#61ecd1', heading:'Turismo y patrimonio', subtitle:'Rutas panorámicas, patrimonio y visitas guiadas',
+  exhibits: [
+    ["Patrimonio","Observa la pieza desde distintos ángulos y comparte dos detalles de su forma."],
+    ["Punto de interés","Identifica un detalle que ayude a reconocer esta parada durante una visita."],
+    ["Visita guiada","Elige el punto de vista desde el que presentarías esta pieza al grupo."]
+  ],
   stations:['galeria','plaza','interior'],
   welcome:'Elige una esfera para viajar. Gira la vista en cada parada y busca los puntos de paso para seguir la visita.',
   guide:{

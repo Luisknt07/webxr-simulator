@@ -598,6 +598,7 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
     if (!desktop) return;
     const locked = ctx.desktopLook.isLocked;
     const action = state?.name === 'module-portals' ? ctx.hallModules?.label(ctx.desktopControllerData.currentIntersection.intersection.object) :
+      state?.name?.startsWith('floating-guide-') ? 'Consultar instrucciones' :
       state?.name === 'panoballs' ? 'Entrar al panorama' :
       state?.name === 'paintings' ? 'Ampliar el cuadro' :
       state && /^door/.test(state.name) ? 'Cruzar la puerta' : 'Interactuar';
@@ -857,7 +858,7 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
       stations,visit:station=>ctx.room && station?.id==='board' ? tools.focus(station) : go(0,station),
       roomTitle:()=>museumGuide(ctx).title,
       openTour:()=>go(tour.gallery[0].room), openInterior:()=>visitInterior(0),
-      openMonitor:()=>go(0,stations.find(s=>s.id==='web')),
+      openMonitor:id=>go(0,stations.find(s=>s.id===id)),
       blocked:()=>loading ? 'Espera a que termine la visita.' : ctx.room ? 'Vuelve a la Sala principal para volar.' : '',
       actions:[{id:'workshop',label:'Taller',icon:'edit',action:()=>controls.openMenu()}]
     });

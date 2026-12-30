@@ -41,10 +41,9 @@ export function lobbyConsole(root,profile,slots){
     }
     const pitch=(w-68)/tabs.length;
     tabs.forEach((row,i)=>button(40+i*pitch,534,pitch-12,99,row?.title||'Inicio','page-'+i,i===index));
-    // A single explicit launch target. Reading a page never opens a portal.
-    if(['measure','web','board'].includes(item?.tool)){
-      g.fillStyle=accent;g.font='600 32px "Segoe UI",Arial,sans-serif';g.textAlign='right';g.fillText('En esta sala',885,78);
-    }else button(491,36,420,80,item?'Entrar  →':'Sala grupal  →',item?.id||'meet',true);
+    // Changing tabs only reads instructions. Launch a tool explicitly.
+    const label={measure:'Activar metro',web:'Usar monitor',board:'Dibujar'}[item?.tool];
+    button(491,36,420,80,label||(item?'Entrar  →':'Sala grupal  →'),item?.id||'meet',true);
     map.needsUpdate=true;
   }
   render(0);

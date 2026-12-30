@@ -6,6 +6,11 @@ export default {
   "accent": "#a6c4ff",
   "heading": "Educación",
   "subtitle": "Aprendizaje y evaluación en equipo",
+  exhibits: [
+    ["Pregunta inicial","Formula una pregunta sobre lo que ves. Dibuja en la pizarra cómo comprobarías tu idea."],
+    ["Estimación","Calcula la altura de la pila de libros y comprueba tu estimación con el metro."],
+    ["Conclusiones","Elige un resultado y explica a tu grupo qué observación lo respalda."]
+  ],
   "stations": [
     "board",
     "medicion",

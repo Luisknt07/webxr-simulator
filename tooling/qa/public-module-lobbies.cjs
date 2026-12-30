@@ -91,7 +91,7 @@ async function run(){
       await ui('#explore-artes');
       await wait('!document.getElementById("module-home").hidden');
       await ui('[data-project=atelier] .project-card');
-      await ui('#module-lobby');
+      await ui('#level-picker [data-level=lobby]');
       await wait('window.smartTwinViewer?.getStats().primaryRenders>=8');
       // Optional preview renders go to QA output. Source covers are never changed by a test.
       const renders=new Set();
@@ -130,9 +130,28 @@ async function run(){
             c.raycontrol.states['module-portals'].colliderMesh.filter(m=>m.userData.destination).length===(showArt?2:module==='turismo'?3:0) &&
             !!root.getObjectByName('Información · '+c.hallModules.profile.heading);
         },art),id);
+        assert.deepEqual(await b.call(()=>[...smartTwinViewer.context.workshop.view.nodes.values()]
+          .filter(e=>e.item.kind==='browser'&&e.active&&e.node.userData.browserPanel)
+          .map(e=>[e.item.id,e.item.type,e.bar.mode])),
+          [['surface:browser:custom-museum-web','youtube','open'],['surface:browser:custom-museum-presentation','presentation','open']]);
+        console.log('Monitores · '+id);
         await cover(id);
       };
       await checkHall('artes',true);
+      const guideClick=(title,x,y)=>b.call((title,x,y)=>{
+        const c=smartTwinViewer.context,face=c.editorRoots.hall.getObjectByName('Información · '+title);
+        if(!face?.visible)throw Error('Sin panel visible para '+title);
+        const p=face.localToWorld(c.camera.position.clone().set(x/960-.5,(.5-y/704)*704/960,0)).project(c.camera);
+        if(Math.max(Math.abs(p.x),Math.abs(p.y))>=1)throw Error('Panel fuera de la vista');
+        return [(p.x+1)*innerWidth/2,(1-p.y)*innerHeight/2];
+      },title,x,y).then(click);
+      await b.screenshot('lobby-panel-inicio');
+      await guideClick('Artes',218,628);
+      assert(await b.evaluate('smartTwinViewer.context.editorRoots.hall.getObjectByName("Información · Artes").userData.guideActions.includes("Reducir")'));
+      await guideClick('Artes',218,628);
+      await guideClick('Artes',698,628);
+      await wait('document.querySelector("#workspace-access")?.open');
+      await ui('#workspace-access button');
       async function target(name,approach=false){
         if(approach){
           await b.call(()=>{
@@ -176,7 +195,30 @@ async function run(){
         c.cameraRig.position.set(-2,.002,-.85);c.camera.rotation.set(0,Math.PI/2,0,'YXZ');
         c.resetCollisionPose();
       });
-      await delay(320);await target('Sala grupal');
+      await delay(420);
+      await b.screenshot('lobby-monitor-lateral');
+      // Use a synthetic source. Never ask for, record or publish the tester's desktop.
+      await b.call(()=>{
+        const source=document.createElement('canvas');
+        const g=source.getContext('2d');source.width=640;source.height=360;
+        Object.defineProperty(navigator.mediaDevices,'getDisplayMedia',{configurable:true,value:async options=>{
+          if(options.audio!==false)throw Error('La prueba no permite micrófono');
+          const stream=source.captureStream(15);
+          window.testTrack=stream.getVideoTracks()[0];
+          const draw=()=>{g.fillStyle='#098775';g.fillRect(0,0,640,360);if(window.testTrack.readyState==='live')requestAnimationFrame(draw);};
+          draw();return stream;
+        }});
+      });
+      const project=()=>b.call(()=>{
+        const c=smartTwinViewer.context,entry=c.workshop.view.nodes.get('surface:browser:custom-museum-presentation');
+        const p=entry.node.userData.browserPanel.getWorldPosition(c.camera.position.clone()).project(c.camera);
+        return [(p.x+1)*innerWidth/2,(1-p.y)*innerHeight/2];
+      }).then(click);
+      await project();
+      await wait('!!smartTwinViewer.context.workshop.view.nodes.get("surface:browser:custom-museum-presentation")?.node.userData.browserPresentationActive');
+      await project();
+      await wait('window.testTrack.readyState==="ended"');
+      await target('Sala grupal');
       await wait('document.querySelector("#workspace-access")?.open');
       await ui('#workspace-access button');
       await b.evaluate('smartTwinViewer.context.hallModules.select("artes")');await delay(600);
@@ -194,6 +236,22 @@ async function run(){
       await target('doorB');await check('angel','pen3d');
       assert(await b.evaluate('smartTwinViewer.context.workshop.surfaceMode && smartTwinViewer.context.room===2'));
       await back();
+      await guideClick('Artes',218,628);
+      assert(await b.evaluate('smartTwinViewer.context.editorRoots.hall.getObjectByName("Información · Artes").userData.guideActions.includes("Reducir")'));
+      await b.screenshot('lobby-panel-movil');
+      for(const key of ['web','presentation']){
+        await ui('[data-tour-tool=workshop]');
+        await ui('[data-station='+key+']');
+        await wait('document.body.classList.contains("watching-monitor")');
+        const visible=await b.call(id=>{
+          const c=smartTwinViewer.context;
+          const panel=c.workshop.view.nodes.get('surface:browser:custom-museum-'+id).node.userData.browserPanel;
+          const p=panel.getWorldPosition(c.camera.position.clone()).project(c.camera);
+          return Math.hypot(p.x,p.y)<.05 && !c.editorRoots.hall.getObjectByName('Información · Artes').visible;
+        },key);
+        assert(visible,'Encuadre móvil · '+key);
+      }
+      await b.screenshot('lobby-proyeccion-movil');
       assert.equal(await b.evaluate('smartTwinViewer.context.raycontrol.states["module-portals"].colliderMesh.filter(m=>m.userData.destination && m.visible).length'),2);
       await choose('turismo');await checkHall('turismo',false);
       await ui('.lobby-nav>button:nth-child(2)');
@@ -224,6 +282,8 @@ async function run(){
       const before=await b.evaluate('smartTwinViewer.context.cameraRig.position.toArray()');
       await guideButton(700,74);
       assert.deepEqual(await b.evaluate('smartTwinViewer.context.cameraRig.position.toArray()'),before);
+      assert.equal(await b.evaluate('smartTwinViewer.context.workshop.mode'),'distance');
+      await b.evaluate('smartTwinViewer.context.workshop.setMode("select")');
       await b.call(()=>{const c=smartTwinViewer.context;c.cameraRig.position.set(-1.86,0,-4.5);c.camera.rotation.set(0,0,0);c.resetCollisionPose();});
       await delay(450);
       assert(await b.evaluate('smartTwinViewer.context.editorRoots.hall.getObjectByName("Información · Bodega Industrial").visible'));
@@ -236,6 +296,10 @@ async function run(){
       await ui('.lobby-return');
       await wait('window.smartTwinViewer?.getStats().moduleId==="industria" && document.body.classList.contains("ready")');
       await choose('hall');
+      await wait('!smartTwinViewer.getStats().moduleId');
+      assert(await b.evaluate('!!smartTwinViewer.context.editorRoots.hall.getObjectByName("Información · Sala principal")'));
+      assert.equal(await b.evaluate('smartTwinViewer.context.workshop.items.filter(item=>item.kind==="browser").length'),2);
+      await require('./hall-guides.cjs').checkHallGuides(b);
       assert(await b.evaluate('!smartTwinViewer.getStats().moduleId && smartTwinViewer.context.editorRoots.hall.getObjectByName("paintings").visible && smartTwinViewer.context.editorRoots.hall.getObjectByName("xylophone").visible && smartTwinViewer.context.editorRoots.hall.getObjectByName("Portal panorámico 1").visible'));
     }).catch(err=>{console.error(report.exceptions.slice(-2),report.consoleErrors.slice(-2),report.pageText?.slice(-400));throw err;});
     assert.deepEqual(report.exceptions,[]);

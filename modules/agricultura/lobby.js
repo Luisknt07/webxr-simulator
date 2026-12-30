@@ -6,6 +6,11 @@ export default {
   "accent": "#b5e489",
   "heading": "Agropecuaria",
   "subtitle": "De la parcela a la cosecha",
+  exhibits: [
+    ["Cultivo","Observa las hojas. En la pizarra, representa la parcela y marca dónde tomarías muestras."],
+    ["Muestreo","Compara la altura de dos plantas desde la base. Mide la misma parte en cada una."],
+    ["Cosecha","Registra en una ficha el cultivo, la cantidad y el destino. Compártela con el equipo."]
+  ],
   "stations": [
     "board",
     "medicion",

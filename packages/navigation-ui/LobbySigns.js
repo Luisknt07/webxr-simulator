@@ -90,15 +90,14 @@ export function dressHall(root,profile,assets,face,mounts,publicView){
   const west=Math.PI/2;
   // The ticker chassis and bird are baked into Hello. Wrap the whole recess.
   surface('Punto de encuentro',texture(768,960,g=>timber(g,768,960,17)),3.33,4.16,-5.04,2.08,-.85,west);
-  const meet=surface('Sala grupal',texture(1024,548,g=>{
-    spatial.paint(g,1024,548,{radius:30,fill:'#152638',stroke:'#93ebdb'});
-    g.fillStyle=accent;g.fillRect(55,60,82,8);
-    type(g,'SALA GRUPAL',55,124,37,886,accent,700);
-    type(g,'Punto de encuentro',52,224,85,918);
-    type(g,'Crea una sala o únete con un código.',55,319,45,922,'#e0edf1',400);
-    spatial.round(g,55,389,385,100,21,'#a4eddb');
-    type(g,'Abrir sala   →',92,435,45,320,'#102233',700);
-  }),2.45,1.31,-4.99,1.93,-.85,west,.073);
+  // The group entrance sits above the dedicated 16:9 screen and its handles.
+  const meet=surface('Sala grupal',texture(1152,188,g=>{
+    spatial.paint(g,1152,188,{radius:27,fill:'#152638',stroke:'#93ebdb'});
+    g.fillStyle=accent;g.fillRect(42,40,7,108);
+    type(g,'Punto de encuentro',82,93,54,603);
+    spatial.round(g,733,36,378,116,25,'#a4eddb');
+    type(g,'Sala grupal   →',763,93,44,315,'#102233',700);
+  }),2.65,.433,-4.97,2.91,-.85,west,.062);
   if(profile.id!=='artes'){
     // A single, continuous backlit photo instead of a row of instructional posters.
     surface('Revestimiento de la galería',texture(1536,640,g=>timber(g,1536,640,16)),10.24,4.12,8.10,2.06,-1.71,-west);
