@@ -24,11 +24,13 @@ test('Egipto se publica solo en Turismo con una recepción y trece visitas disti
   assert(!publicFile(cover,[{id:'sector.arts'}]));
 });
 
-test('cada visita habilitada tiene una sola puerta con foto y las maquetas abren destinos disponibles',()=>{
+test('cada visita habilitada tiene una sola foto en la galería y las maquetas abren destinos disponibles',()=>{
   const {profile,slots}=egyptHall(visits);
   assert.deepEqual(profile.models.map(v=>v.id),['egipto-piramide','egipto-abu-simbel','egipto-menna']);
   assert.deepEqual(slots.map(v=>v.id),['egipto-piramide','egipto-menna','egipto-abu-simbel']);
-  assert.equal(profile.gallery.rear.length,4);
+  assert.equal(profile.gallery.rear.length,7);
+  assert(!portalLayout(slots).doors.some(Boolean));
+  assert.equal(profile.gallery.wideRear,true);
   assert.equal(profile.gallery.side.length,6);
   assert.equal(new Set(visits.map(v=>v.preview)).size,13);
   for(const v of visits){
@@ -40,15 +42,16 @@ test('cada visita habilitada tiene una sola puerta con foto y las maquetas abren
     const allowed=visits.slice(i).reverse();
     const hall=egyptHall(allowed);
     const {order,rear,side}=hall.profile.gallery;
-    const doors=[...hall.slots.filter(Boolean),...rear,...side];
+    const cards=[...rear,...side];
+    assert(!portalLayout(hall.slots).doors.some(Boolean));
     assert.deepEqual(order,allowed.map(v=>v.id));
-    assert.deepEqual(doors.map(v=>v.id).sort(),[...order].sort());
+    assert.deepEqual(cards.map(v=>v.id).sort(),[...order].sort());
     assert(hall.profile.models.every(v=>!v||hall.slots.includes(v)));
-    assert(rear.length<=4 && side.length<=6);
+    assert(rear.length<=7 && side.length<=6);
   }
 });
 
-test('el selector y las puertas respetan niveles ocultos, acceso por lobby y misiones',()=>{
+test('el selector y las galerías respetan niveles ocultos, acceso por lobby y misiones',()=>{
   const rows=definitions(source),row=rows[2];
   row.mode='lobby';
   row.levels[2].hidden=true;
@@ -64,10 +67,11 @@ test('el selector y las puertas respetan niveles ocultos, acceso por lobby y mis
   const list=accessibleVisits(project,id=>canVisit(project,id));
   assert.equal(list.length,10);
   assert.deepEqual(list,visits.slice(3));
-  const {doors,bubbles}=portalLayout(egyptHall(list).slots);
-  assert.equal(new Set(doors).size,3);
-  assert(doors.every(d=>list.includes(d)));
-  assert(!bubbles.some(Boolean));
+  const {profile,slots}=egyptHall(list);
+  const {rear,side}=profile.gallery;
+  assert([...rear,...side].every(d=>list.includes(d)));
+  assert(slots.every(d=>list.includes(d)));
+  assert(!portalLayout(slots).bubbles.some(Boolean));
   assert.equal(portalLayout(egyptHall([]).slots).doors.filter(Boolean).length,0);
   assert.deepEqual(accessibleVisits({levels:[{id:'otro',url:'https://invalid.test'},{id:visits[1].id,embed:'unsafe'}]},()=>true),[visits[1]]);
   row.hidden=true;

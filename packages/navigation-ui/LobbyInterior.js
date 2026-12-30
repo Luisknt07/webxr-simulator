@@ -210,7 +210,10 @@ export function interior(root,profile,consoleFace,mounts,model){
       }
     }
   }
-  foliage(7.27,-6.17,1.9);foliage(-3.6,-6.56,1.18);
+  // Leave a clear line of sight to the entrance guide and the whiteboard.
+  foliage(7.27,-6.17,1.9);
+  if(profile.museum)foliage(-4.84,6.02,1.18);
+  else foliage(1.99,-6.48,1.18);
   // Give the slatted screens a solid edge, including the deep ticker recess.
   box(-5.38,2.08,-.85,.66,4.16,3.32,base);
   box(4.60,2.14,-7.19,6.42,4.28,.10,wood);

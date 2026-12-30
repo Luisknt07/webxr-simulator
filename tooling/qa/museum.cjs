@@ -92,6 +92,14 @@ async function run(){
         await wait(portals+'.filter(o=>o.userData.preview).length===7');
         assert.deepEqual(await b.evaluate(portals+'.filter(o=>o.userData.preview).map(o=>o.userData.portalId).sort()'),
           stops.filter(s=>s!==stop).map(s=>s.id).sort());
+        assert(await b.call(()=>{
+          const meshes=smartTwinViewer.context.raycontrol.states['module-portals'].colliderMesh;
+          const guides=meshes.filter(o=>o.userData.description);
+          // The three information panels must sit beside the blue frames.
+          return guides.length===3 && guides.some(o=>o.position.x+.56< -2.53 && o.position.z< -7)
+            && guides.some(o=>o.position.z-.56>3.59 && o.position.x< -5.5)
+            && guides.some(o=>o.position.x-.56>5.22 && o.position.z>6.5);
+        }));
         if(stop.slug==='recepcion'){
           const point=await b.call(title=>{
             const c=smartTwinViewer.context,root=c.editorRoots.hall;
@@ -141,6 +149,7 @@ async function run(){
             c.cameraRig.position.set(-1.86,0,-4.5);c.camera.rotation.set(0,0,0);c.resetCollisionPose();
           });
           await delay(450);
+          await b.screenshot('museo-puerta');
           await click(await b.call(()=>{
             const c=smartTwinViewer.context,door=c.editorRoots.hall.getObjectByName('doorC');
             const q=door.getWorldPosition(c.camera.position.clone()).project(c.camera);

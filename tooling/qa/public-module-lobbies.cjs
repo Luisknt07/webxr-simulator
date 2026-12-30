@@ -235,7 +235,8 @@ async function run(){
       await back();await portal('paisaje');await check('paisaje','draw');
       assert(await b.evaluate('smartTwinViewer.context.workshop.items.length>100'));
       await back();await size(390,844,true);
-      await b.call(()=>{const c=smartTwinViewer.context;c.cameraRig.position.set(-3,0,3.7);c.camera.rotation.set(0,Math.PI/2,0,'YXZ');c.resetCollisionPose();});await delay(450);
+      await b.call(()=>{const c=smartTwinViewer.context;c.cameraRig.position.set(-.75,0,3.7);c.camera.rotation.set(0,Math.PI/2,0,'YXZ');c.resetCollisionPose();});await delay(450);
+      await b.screenshot('lobby-artes-puerta');
       await target('doorB');await check('angel','pen3d');
       assert(await b.evaluate('smartTwinViewer.context.workshop.surfaceMode && smartTwinViewer.context.room===2'));
       await back();
@@ -310,9 +311,17 @@ async function run(){
       await b.evaluate('smartTwinViewer.context.workshop.setMode("select")');
       await b.call(()=>{const c=smartTwinViewer.context;c.cameraRig.position.set(-1.86,0,-4.5);c.camera.rotation.set(0,0,0);c.resetCollisionPose();});
       await delay(450);
-      assert(await b.evaluate('smartTwinViewer.context.editorRoots.hall.getObjectByName("Información · Bodega Industrial").visible'));
+      assert(await b.call(()=>{
+        const c=smartTwinViewer.context;
+        const door=c.editorRoots.hall.getObjectByName('doorC');
+        const info=c.editorRoots.hall.getObjectByName('Visita · Bodega Industrial');
+        return door.visible && !!info.userData.description && !!info.userData.preview &&
+          info.position.x+.56<door.position.x-.67;
+      }));
       await b.screenshot('industrial-door');
-      await target('doorC');
+      // The blue doorway is exercised in Arts and the museum. Its companion
+      // should launch the same space when the user chooses the photo.
+      await target('Visita · Bodega Industrial');
       await wait('window.smartTwinViewer?.context.publicSceneId==="vr-robot-dispatch" && document.body.classList.contains("ready")');
       await delay(650);
       assert(await b.evaluate('smartTwinViewer.context.scene.getObjectByName("Información · Bodega Industrial").visible'));

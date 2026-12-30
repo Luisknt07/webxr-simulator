@@ -2,15 +2,17 @@ import * as THREE from 'three';
 import spatial from '../render-three/src/SpatialPanel.cjs';
 import {texture,timber,type} from './LobbySigns.js';
 
-// The three recesses in hall.glb face north, west and south respectively.
-// Place the photographic surface just inside the illuminated frame.
-const doorFaces=[[-1.86,1.435,-7.14,0],[-5.60,1.38,2.92,Math.PI/2],[4.55,1.42,6.60,Math.PI]];
+// The native blue doors remain unobstructed. These points sit on the
+// adjacent wall, to the left when looking at each doorway from the hall.
+const beside=[[-3.4,1.54,-7.18,0],[-5.63,1.49,4.46,Math.PI/2],[6.08,1.54,6.62,Math.PI]];
 const rear=[-1.207,1.595,6.65,Math.PI];
 
-function mount(root,name,map,w,h,[x,y,z,yaw],radius=0){
-  const mesh=new THREE.Mesh(radius?spatial.geometry(w,h,radius):new THREE.PlaneBufferGeometry(w,h),
-    spatial.material(map,{transparent:false,depthWrite:true}));
+function mount(root,name,map,w,h,[x,y,z,yaw],radius=0,depth=0){
+  const shape=depth?new THREE.BoxBufferGeometry(w,h,depth):
+    radius?spatial.geometry(w,h,radius):new THREE.PlaneBufferGeometry(w,h);
+  const mesh=new THREE.Mesh(shape,spatial.material(map,{transparent:false,depthWrite:true}));
   mesh.name=name;mesh.rotation.y=yaw;mesh.position.set(x,y,z);
+  if(depth)mesh.translateZ(-depth/2);
   root.add(mesh);
   return mesh;
 }
@@ -29,40 +31,66 @@ export function rearWall(root,title){
   }),6.18,3.15,rear);
 }
 
-function drawTitle(g,title,w,h){
-  let size=55,lines;
+// Use the full height of the rear wall for a second run of exhibits.
+function monumentWall(root,title){
+  mount(root,'Galería posterior',texture(1664,640,g=>{
+    timber(g,1664,640,16);
+    heading(g,title,1664,133,61);
+  }),11.16,4.12,[.68,2.06,6.56,Math.PI],0,.17);
+}
+
+function lines(g,text,width,start,maxRows,weight=700){
+  let size=start,rows;
   do{
-    g.font='bold '+size+'px "Segoe UI",Arial,sans-serif';
-    lines=[''];
-    for(const word of title.split(' ')){
-      const row=lines.length-1;
-      const line=(lines[row]+' '+word).trim();
-      if(lines[row] && g.measureText(line).width>w-76)lines.push(word);
-      else lines[row]=line;
+    g.font=weight+' '+size+'px "Segoe UI",Arial,sans-serif';
+    rows=[''];
+    for(const word of text.split(' ')){
+      const row=rows.length-1,line=(rows[row]+' '+word).trim();
+      if(rows[row] && g.measureText(line).width>width)rows.push(word);
+      else rows[row]=line;
     }
-    if(lines.length<=3 || size<=38)break;
-    size-=3;
+    if(rows.length<=maxRows || size<=22)break;
+    size-=2;
   }while(true);
-  for(const [i,line] of lines.entries())type(g,line,38,h-169-(lines.length-1-i)*size*1.1,size,w-76,'#fff',700);
+  return {size,rows};
+}
+
+function cover(g,image,w,h){
+  if(!image)return;
+  const scale=Math.max(w/image.width,h/image.height);
+  const dw=image.width*scale,dh=image.height*scale;
+  g.save();g.beginPath();g.rect(0,0,w,h);g.clip();
+  g.drawImage(image,(w-dw)/2,(h-dh)/2,dw,dh);g.restore();
+}
+
+function galleryFace(g,item,image,w,h){
+  cover(g,image,w,h-108);
+  const fade=g.createLinearGradient(0,h-415,0,h-105);
+  fade.addColorStop(0,'#06142100');fade.addColorStop(.62,'#071825d9');fade.addColorStop(1,'#071825');
+  g.fillStyle=fade;g.fillRect(0,h-415,w,415);
+  const {size,rows}=lines(g,item.title,w-76,55,3);
+  rows.forEach((line,i)=>type(g,line,38,h-169-(rows.length-1-i)*size*1.1,size,w-76,'#fff',700));
+}
+
+function sideGuide(g,item,image,w,h,text){
+  cover(g,image,w,285);
+  const title=lines(g,item.title,w-72,44,2);
+  title.rows.forEach((line,i)=>type(g,line,36,335+i*title.size*1.1,title.size,w-72,'#fff',700));
+  const top=title.rows.length===1?400:442;
+  const body=lines(g,text,w-72,29,title.rows.length===1?6:5,500);
+  body.rows.forEach((line,i)=>type(g,line,36,top+i*body.size*1.23,body.size,w-72,'#dcedf3',500));
 }
 
 // Use catalogue previews only. Text and the hit area are ready even if an
 // image fails to decode. Never repaint a texture after a room switch.
-function photograph(root,item,src,number,accent,w,h,pose){
+function photograph(root,item,src,number,accent,w,h,pose,description){
   const width=512,height=Math.round(width*h/w);
   function paint(g,image){
-    g.fillStyle='#153543';g.fillRect(0,0,width,height);
-    if(image){
-      const scale=Math.max(width/image.width,(height-108)/image.height);
-      const dw=image.width*scale,dh=image.height*scale;
-      g.drawImage(image,(width-dw)/2,(height-108-dh)/2,dw,dh);
-    }
-    const fade=g.createLinearGradient(0,height-415,0,height-105);
-    fade.addColorStop(0,'#06142100');fade.addColorStop(.62,'#071825d9');fade.addColorStop(1,'#071825');
-    g.fillStyle=fade;g.fillRect(0,height-415,width,415);
+    g.fillStyle='#071825';g.fillRect(0,0,width,height);
+    if(description)sideGuide(g,item,image,width,height,description);
+    else galleryFace(g,item,image,width,height);
     spatial.round(g,27,28,108,76,22,'#071825ec');
     type(g,number,51,65,49,63,accent,700);
-    drawTitle(g,item.title,width,height);
     spatial.round(g,36,height-112,width-72,78,39,accent);
     type(g,'Entrar',73,height-76,42,253,'#102532',700);
     g.strokeStyle='#102532';g.lineWidth=6;g.lineCap='round';g.lineJoin='round';
@@ -72,6 +100,7 @@ function photograph(root,item,src,number,accent,w,h,pose){
   const map=texture(width,height,paint);
   const mesh=mount(root,'Visita · '+item.title,map,w,h,pose,.064);
   mesh.userData.portalId=item.id;
+  if(description)mesh.userData.description=description;
   const image=new Image();
   image.onload=()=>{
     if(mesh.parent!==root)return;
@@ -109,20 +138,26 @@ function gathering(root,profile){
 export function lobbyGallery(root,profile,publicView,bind,showRear,meet){
   const gallery=profile.gallery;
   const number=(item,i)=>String(1+(gallery?gallery.order.indexOf(item.id):i)).padStart(2,'0');
-  function photo(item,i,w,h,pose){
+  function photo(item,i,w,h,pose,description){
     let src=publicView && item.preview;
     if(item.tool==='surface' && item.id==='angel')src=publicView?'covers/artes.png':'projects/smarttwin/previews/original-photogrammetry.png';
     if(item.tool==='warehouse')src='projects/smarttwin/previews/vr-robot-dispatch.png';
     if(!src)return;
     const label=number(item,i);
-    bind(photograph(root,item,src,label,profile.accent,w,h,pose),item.id);
+    bind(photograph(root,item,src,label,profile.accent,w,h,pose,description),item.id);
     return true;
   }
   if(showRear){
-    rearWall(root,publicView && gallery?.rear.length ? gallery.rearTitle : '');
-    if(gallery?.rear.length && publicView){
-      const row=gallery.rear;
-      row.forEach((item,i)=>photo(item,i,1.30,2.25,[-1.207-(i-(row.length-1)/2)*1.48,1.53,6.56,Math.PI]));
+    const row=publicView && gallery?.rear;
+    const title=row?.length?gallery.rearTitle:'';
+    if(gallery?.wideRear)monumentWall(root,title);
+    else rearWall(root,title);
+    if(row?.length){
+      if(gallery.wideRear){
+        row.forEach((item,i)=>photo(item,i,1.34,2.30,[.68-(i-(row.length-1)/2)*1.51,1.55,6.47,Math.PI]));
+      }else{
+        row.forEach((item,i)=>photo(item,i,1.30,2.25,[-1.207-(i-(row.length-1)/2)*1.48,1.53,6.56,Math.PI]));
+      }
     }else if(meet)bind(gathering(root,profile),'meet');
   }
   const side=gallery?.side||[];
@@ -132,5 +167,5 @@ export function lobbyGallery(root,profile,publicView,bind,showRear,meet){
     title.material.transparent=true;
   }
   side.forEach((item,i)=>photo(item,i,1.34,2.30,[8.01,1.55,-1.71+(i-(side.length-1)/2)*1.51,-Math.PI/2]));
-  return (item,i)=>photo(item,i,1.13,1.97,doorFaces[i]);
+  return (item,i)=>photo(item,i,1.12,1.58,beside[i],item.guide||profile.guide[item.id]||item.detail);
 }

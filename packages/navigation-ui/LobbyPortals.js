@@ -122,7 +122,7 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
         delete ball.userData.destination;
       });
     }
-    const photo=lobbyGallery(root,next,publicView,bind,!mural,meet);
+    const describeDoor=lobbyGallery(root,next,publicView,bind,!mural,meet);
     const cards=stationCards(ctx,next,slots,mounts,activate,meet,welcome,targets);
     const destination=item=>({title:item.title,text:item.guide||next.guide[item.id],
       label:item.tool==='museum'?'Visitar sala':'Entrar',run:()=>activate(item.id)});
@@ -131,20 +131,18 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
       if(!door)return;
       const item=layout.doors[i];
       if(!item){
-        veneer=sealRecess(root,i,veneer);
+        if(i!==2 || !next.gallery?.wideRear)veneer=sealRecess(root,i,veneer,next.gallery);
         const before=door.visible;
         door.visible=false;
         restore.push(()=>door.visible=before);
         return;
       }
-      const hasPhoto=photo(item,i);
-      const badge=jamb(root,i,item.title,next.accent,hasPhoto);
+      const explained=describeDoor(item,i);
+      const badge=jamb(root,i,item.title,next.accent,explained);
       bind(door,item.id);bind(badge,item.id);
-      // The Egyptian models already carry the same guide. Elsewhere keep
-      // instructions accessible above the lintel, clear of the photo.
-      if(!next.models)cards.push({...destination(item),range:3.6,folded:!!hasPhoto,
-        position:hasPhoto?[[-1.86,2.97,-6.94],[-5.36,2.92,2.92],[4.55,2.97,6.4]][i]:
-          [[-3.03,2.16,-6.84],[-5.3,1.98,4.6],[4.41,1.98,6.36]][i]});
+      // A linked project without a catalogue image still needs a guide.
+      if(!explained)cards.push({...destination(item),range:3.6,
+        position:[[-3.03,2.16,-6.84],[-5.3,1.98,4.6],[4.41,1.98,6.36]][i]});
     });
     layout.bubbles.forEach((item,i)=>{
       const ball=balls[[1,2,0][i]];

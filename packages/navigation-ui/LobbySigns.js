@@ -131,14 +131,24 @@ export function dressHall(root,profile,assets,face,mounts,publicView,model){
 
 // Close an unused recess across the baked frame and the previous pictogram.
 // Share one veneer texture between all closed recesses in the same room.
-export function sealRecess(root,index,veneer){
+export function sealRecess(root,index,veneer,gallery){
   const [x,z,yaw]=[[-2.14,-7.118,0],[-5.58,3.2,Math.PI/2],[4.83,6.61,Math.PI]][index];
-  const map=veneer||texture(384,576,g=>timber(g,384,576,12));
-  const panel=new THREE.Mesh(new THREE.PlaneBufferGeometry(1.92,2.88),new THREE.MeshBasicMaterial({map,toneMapped:false}));
-  panel.position.set(x,1.44,z);panel.rotation.y=yaw;
+  const wayfinding=gallery?.wideRear && (index===0?gallery.side.length:gallery.rear.length);
+  const map=wayfinding?texture(768,1152,g=>{
+    timber(g,768,1152,24);
+    g.textAlign='center';g.shadowColor='#29190e';g.shadowBlur=9;g.shadowOffsetY=3;
+    const label=index===0?gallery.sideTitle:gallery.rearTitle;
+    type(g,label,384,478,64,690,'#fff6df');
+    g.strokeStyle='#fff6df';g.lineWidth=10;g.lineCap='round';g.lineJoin='round';
+    g.translate(384,590);if(index===1)g.scale(-1,1);
+    g.stroke(new Path2D('M-75 0H75M36 -39L75 0 36 39'));
+  }):veneer||texture(384,576,g=>timber(g,384,576,12));
+  const height=index===1?2.71:2.88;
+  const panel=new THREE.Mesh(new THREE.BoxBufferGeometry(1.92,height,.14),new THREE.MeshBasicMaterial({map,toneMapped:false}));
+  panel.position.set(x,height/2,z);panel.rotation.y=yaw;panel.translateZ(-.07);
   panel.name='Revestimiento de pared';
   root.add(panel);
-  return map;
+  return wayfinding?veneer:map;
 }
 
 // The old speaker, angel and cliff badges are faces of the baked shell.
@@ -150,8 +160,8 @@ export function jamb(root,index,title,accent,hasPhoto){
     spatial.paint(g,480,348,{radius:30,fill:'#172435'});
     g.textAlign='center';
     if(hasPhoto){
-      g.strokeStyle=accent;g.lineWidth=21;g.lineCap='round';g.lineJoin='round';
-      g.stroke(new Path2D('M139 130V71H288V277H139V220M74 174H211M173 136L211 174 173 212'));
+      g.strokeStyle=accent;g.lineWidth=26;g.lineCap='round';g.lineJoin='round';
+      g.stroke(new Path2D('M121 174H355M265 90L355 174 265 258'));
       return;
     }
     type(g,'0'+(index+1),240,108,122,410,accent);
@@ -160,7 +170,7 @@ export function jamb(root,index,title,accent,hasPhoto){
       type(g,'Industrial',240,270,62,415);
     }else type(g,title,240,246,68,415);
   });
-  const badge=new THREE.Mesh(spatial.geometry(.48,.348,.03),spatial.material(map,{depthWrite:true,alphaTest:.1}));
+  const badge=new THREE.Mesh(spatial.geometry(hasPhoto ? .29 : .48,.348,.03),spatial.material(map,{depthWrite:true,alphaTest:.1}));
   badge.position.set(x,y,z);badge.rotation.y=yaw;badge.name='Acceso · '+title;
   root.add(badge);
   return badge;

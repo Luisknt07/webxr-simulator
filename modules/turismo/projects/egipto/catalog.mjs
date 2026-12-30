@@ -47,22 +47,20 @@ export function accessibleVisits(project,allowed){
 }
 
 export function egyptHall(items){
-  // The three existing doorways, the gallery and the miniatures all resolve
-  // against the same filtered list as the visit selector.
+  // The lectern and models are shortcuts. Each authorised visit has one
+  // photograph on either the monuments wall or the art wall.
   const featured=['egipto-piramide','egipto-menna','egipto-abu-simbel'];
   const ordered=[...new Set([...featured.map(id=>items.find(v=>v.id===id)).filter(Boolean),...items])];
   const slots=Array.from({length:3},(_,i)=>ordered[i]);
-  const tombs=['egipto-meresanj','egipto-wahty','egipto-mehu','egipto-hermanos'];
-  const more=ordered.slice(3);
-  const rear=[...more.filter(v=>tombs.includes(v.id)),...more.filter(v=>!tombs.includes(v.id))].slice(0,4);
-  const side=more.filter(v=>!rear.includes(v));
+  const monuments=new Set([...featured,'egipto-meresanj','egipto-wahty','egipto-mehu','egipto-hermanos']);
+  const rear=items.filter(v=>monuments.has(v.id));
+  const side=items.filter(v=>!monuments.has(v.id));
   const profile={id:'egipto',heading:'Egipto monumental',subtitle:'Del valle del Nilo a las salas de El Cairo',
     accent:'#ffc36b',mural:cover,stations:slots.map(s=>s?.id),guide:{},
-    gallery:{rear,side,order:items.map(v=>v.id),
-      rearTitle:rear.every(v=>tombs.includes(v.id))?'Tumbas de Egipto':'Más visitas',
-      sideTitle:'Arte y arquitectura'},
+    gallery:{rear,side,order:items.map(v=>v.id),wideRear:true,
+      rearTitle:'Monumentos y tumbas',sideTitle:'Arte y arquitectura'},
     models:[slots[0],slots[2],slots[1]],
     welcome:!items.length?'Abre Visitas para consultar las misiones y los accesos.':
-      'Elige una maqueta o un portal con foto para entrar.'+(rear.length?' Gira para ver los destinos de la pared trasera.':'')};
+      'Pulsa una foto o una maqueta para entrar.'+(rear.length?' Busca los monumentos detrás de ti.':'')+(side.length?' A la derecha encontrarás arte y arquitectura.':'')};
   return {profile,slots};
 }

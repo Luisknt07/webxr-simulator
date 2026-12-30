@@ -155,15 +155,16 @@ async function run(live){
       assert(await b.call(()=>{
         const c=smartTwinViewer.context;
         return c.workshop.items.filter(i=>i.kind==='browser').length===2 &&
-          c.raycontrol.states['module-portals'].colliderMesh.filter(o=>o.name.startsWith('door')).length===3;
+          !c.raycontrol.states['module-portals'].colliderMesh.some(o=>o.name.startsWith('door')) &&
+          ['doorA','doorB','doorC'].every(name=>!c.editorRoots.hall.getObjectByName(name).visible);
       }));
       await b.call(()=>{
         const c=smartTwinViewer.context;
-        c.cameraRig.position.set(-1.86,0,-4.5);c.camera.rotation.set(0,0,0);c.resetCollisionPose();
+        c.cameraRig.position.set(5.21,0,3.5);c.camera.rotation.set(0,Math.PI,0);c.resetCollisionPose();
       });
       await delay(600);
       await click(await b.call(()=>{
-        const c=smartTwinViewer.context,door=c.editorRoots.hall.getObjectByName('doorC');
+        const c=smartTwinViewer.context,door=c.raycontrol.states['module-portals'].colliderMesh.find(o=>o.userData.portalId==='egipto-piramide');
         const q=door.getWorldPosition(c.camera.position.clone()).project(c.camera);
         return [(q.x+1)*innerWidth/2,(1-q.y)*innerHeight/2];
       }));
@@ -242,22 +243,27 @@ async function checkGallery({b,wait,inside,control,click,size}){
     await control('back');
     await wait('!document.querySelector(".egypt-tour") && !smartTwinViewer.context.publicDialogOpen');
   };
-  await pose(-1.207,2.7,Math.PI,'pared');
-  for(const id of ['meresanj','wahty','mehu','hermanos'])await enter(id);
+  assert.deepEqual(await b.call(()=>{
+    const meshes=smartTwinViewer.context.raycontrol.states['module-portals'].colliderMesh;
+    const photos=meshes.filter(m=>m.userData.portalId);
+    const back=photos.filter(m=>m.position.z>6 && m.rotation.y===Math.PI);
+    const side=photos.filter(m=>m.position.x>7.9 && m.rotation.y===-Math.PI/2);
+    return [back.length,side.length,meshes.some(m=>m.name.startsWith('door'))];
+  }),[7,6,false]);
+  await pose(.68,1.65,Math.PI,'pared');
+  for(const id of ['piramide','meresanj','menna','wahty','mehu','hermanos','abu-simbel'])await enter(id);
   await pose(3.45,-1.71,-Math.PI/2,'galeria');
   for(const id of ['tutankamon','abu-serga','copto','muhammad-ali','alfath','gayer-anderson'])await enter(id);
   await pose(-1.86,-4.5,0,'acceso');
-  await enter('piramide');
   await pose(-2.8,2.92,Math.PI/2,'acceso-oeste');
-  await enter('menna');
-  await pose(4.55,3.6,Math.PI,'acceso-sur');
-  await enter('abu-simbel');
+  await pose(3.65,4.15,-2.6,'acceso-sur');
+  await enter('piramide');
   for(const [id,x,z] of [['piramide',-.513,-.97],['abu-simbel',1.697,-2.58],['menna',2.107,.291]]){
     await pose(x,z+1.8,0,'modelo-'+id);
     await enter(id,true);
   }
   await size(true);
-  await pose(-.467,3.7,Math.PI,'portal-tactil');
+  await pose(.68,3.52,Math.PI,'portal-tactil');
   await enter('wahty');
   assert.equal(await b.evaluate('smartTwinViewer.getStats().frameErrors'),0);
 }

@@ -47,7 +47,7 @@ export function projectSlots(slots,links,projects,sector,self) {
 // Local instruments stay at their own station, even when another door is added.
 export function portalLayout(slots, extra=[]) {
   const doors=slots.map(item=>item && (item.tool==='project' ? !!item.projectId :
-    ['warehouse','surface','scene','museum','egypt'].includes(item.tool)) ? item : undefined);
+    ['warehouse','surface','scene','museum'].includes(item.tool)) ? item : undefined);
   const bubbles=slots.map(item=>item && (item.panorama || ['gallery','photos','interior','canvas','study'].includes(item.tool)) ? item : undefined);
   for(const item of extra){
     const index=doors.indexOf(undefined);
