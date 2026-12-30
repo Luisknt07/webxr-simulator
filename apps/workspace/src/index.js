@@ -806,7 +806,7 @@ function updateKeyboardMovement(delta) {
     Number(Boolean(keyboardState.KeyA || keyboardState.ArrowLeft)) + mobile.right;
   if(context.lobbyMeeting?.seat){
     if(!forward&&!right&&!context.desktopFlight)return;
-    context.lobbyMeeting.leave(false);
+    context.lobbyMeeting.leave();
     return;
   }
   if (context.desktopFlight) {

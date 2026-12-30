@@ -1,7 +1,7 @@
+import {solid} from './LobbyBodies.js';
 import * as THREE from 'three';
 
-// Static fittings use baked vertex colour in one draw. The native teleport
-// floor, plinth anchors and collision mesh stay in their authored coordinates.
+// Keep permanent fittings and removable exhibits in separate colour batches.
 export function interior(root,profile,consoleFace,mounts,model){
   const points=[],colors=[],v=new THREE.Vector3(),n=new THREE.Vector3();
   let seed=7823;
@@ -41,6 +41,7 @@ export function interior(root,profile,consoleFace,mounts,model){
       new THREE.MeshBasicMaterial({map:shadow,depthWrite:false,transparent:true}));
     s.rotation.x=-Math.PI/2;s.position.set(x,.009,z);root.add(s);
   }
+  const firstCenter=root.children.length;
   // Inlaid slate under the exhibits, level with the walkable floor.
   const slate=document.createElement('canvas');slate.width=slate.height=768;
   const d=slate.getContext('2d'),stone=d.createLinearGradient(0,768,768,0);
@@ -85,6 +86,7 @@ export function interior(root,profile,consoleFace,mounts,model){
   for(const [i,mount] of mounts.entries()){
     const [x,,z,bubble]=mount;
     const r=i===1?.62:.36;
+    solid(root,'Expositor',x,z,r+.04,1.5);
     ground(x,z,r);
     round(x,z,.05,r+.03,r+.03,.098,base);
     round(x,z,.11,r,r,.027,light,true);
@@ -116,6 +118,8 @@ export function interior(root,profile,consoleFace,mounts,model){
       model.bind(piece,i);
     }
   }
+  buildMesh(points.splice(0),colors.splice(0)).name='Bases de exposición';
+  for(const part of root.children.slice(firstCenter))part.userData.lobbyCenter=true;
   function exhibit(x,z,i){
     const oak=linear('#ce965c'),paper=linear('#f5dfaf'),orange=linear('#f68331'),navy=linear('#17688c');
     const block=(dx,y,dz,w,h,d,c)=>box(x+dx,1.027+y,z+dz,w,h,d,c);
@@ -247,6 +251,7 @@ export function interior(root,profile,consoleFace,mounts,model){
   // Reception desk, with a bevel behind the panel instead of a floating card.
   if(consoleFace){
     const {x,y,z}=consoleFace.position;
+    solid(root,'Atril',x,z,1.14,1.48,.38,consoleFace.rotation.y);
     ground(x,z,.44);
     round(x,z,.042,.39,.35,.082,steel);
     round(x,z,.088,.313,.313,.012,light,true);
@@ -257,6 +262,7 @@ export function interior(root,profile,consoleFace,mounts,model){
   }
   // Slim recessed reveal across the gallery. Leave the easel area free.
   function foliage(x,z,h){
+    solid(root,'Maceta',x,z,.31,.73);
     ground(x,z,.41);
     round(x,z,.28,.23,.31,.55,linear('#d0c6b5'));
     round(x,z,.55,.318,.318,.045,linear('#e7ddc6'));
@@ -286,6 +292,7 @@ export function interior(root,profile,consoleFace,mounts,model){
     const linen=linear('#86b2af'),velvet=linear('#33636c'),oak=linear('#dcab77');
     function sofa(x,z,yaw,seats){
       const width=.74*seats+.32, c=Math.cos(yaw),s=Math.sin(yaw);
+      solid(root,'Sofá',x,z,width,.84,.89,yaw);
       function cushion(dx,y,dz,w,h,d,r,tone,lean=0,roll=0){
         const geo=new THREE.BoxBufferGeometry(w,h,d,6,6,6),{position,normal}=geo.attributes;
         // Project the edge bands onto a rounded shell with continuous normals.
@@ -325,6 +332,7 @@ export function interior(root,profile,consoleFace,mounts,model){
     sofa(5.47,-4.75,-1.81,2);
     // Low nesting tables and a ceramic vase with a small spray of leaves.
     for(const [x,z,r,h] of [[4.05,-5.02,.51,.39],[3.34,-4.58,.29,.305]]){
+      solid(root,'Mesa de centro',x,z,r,h+.05);
       ground(x,z,r);
       round(x,z,h/2,r*.64,r*.48,h,base);
       round(x,z,h-.047,r*.91,r*.91,.018,brass);

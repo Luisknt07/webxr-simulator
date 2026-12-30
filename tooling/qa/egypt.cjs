@@ -286,6 +286,17 @@ async function checkGallery({b,wait,inside,control,click,size}){
     console.log('Pizarra',key,point.map(Math.round));
     await click(point);
   }
+  const collisions=await b.call(()=>{
+    const c=smartTwinViewer.context,world=c.collisionWorld,eye=c.camera.position.clone();
+    const options={radius:.25,height:1.65,eyeHeight:1.65};
+    const free=(x,z)=>world.canOccupyCapsule(eye.set(x,1.67,z),options);
+    const stop=world.moveWalkingCapsule(eye.set(2.107,1.67,1.9),eye.clone().set(2.107,1.67,-.21),options);
+    return {stand:free(2.107,.291),rim:free(1.22,-2.58),sofa:free(4.02,-6.48),
+      desk:free(-2.42,-.85),chair:free(-3.02,.21),aisle:free(.75,1.92),stop:stop.z};
+  });
+  console.log('Colisiones',collisions);
+  assert(collisions.aisle&&collisions.stop>.89);
+  for(const part of ['stand','rim','sofa','desk','chair'])assert.equal(collisions[part],false,part);
   const seated='smartTwinViewer.context.lobbyMeeting.seat';
   const tablet=async()=>click(await b.call(()=>{
     const c=smartTwinViewer.context;

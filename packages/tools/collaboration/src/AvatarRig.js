@@ -128,7 +128,7 @@ export function createAvatarRig(config={}){
   const cab=state.seated&&state.cab,hips=joint('hips'),chest=joint('chest');
   const seatRotation=cab?new THREE.Quaternion().fromArray(cab.quaternion).normalize():null;
   const place=state.seated&&!cab&&!body&&state.position?.isVector3?
-    meeting.seats[meeting.seatIndex({seated:true,position:state.position.toArray()})]:null;
+    state.meetingPlace||meeting.seats[meeting.seatIndex({seated:true,position:state.position.toArray()})]:null;
   let bodyRotation=seatRotation?seatRotation.clone().multiply(seatedLean):yaw;
   const seatedYaw=place?new THREE.Quaternion().setFromAxisAngle(UP,place.yaw):null;
   if(place)bodyRotation=seatedYaw.clone().multiply(new THREE.Quaternion().setFromAxisAngle(SIDE,-.18));

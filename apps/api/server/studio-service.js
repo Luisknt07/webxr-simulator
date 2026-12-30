@@ -177,6 +177,7 @@ class StudioService {
         PRIMARY KEY(room_id,object_id)
       );
     `);
+    this.meetings=require('./meeting-plan.cjs').createMeetingPlan(this.db,this.roomLimit,options.roomLimit||60);
     // Additive migration for installations created by the first Studio build.
     // Row insertion order identifies its original local account unambiguously.
     if (!this.db.prepare("SELECT value FROM studio_settings WHERE key='owner'").get()) {
@@ -317,8 +318,14 @@ class StudioService {
     if (touch) {
       // A suspended browser can wake after another member has taken its slot.
       const since = this.now() - PRESENCE_MS;
-      if (member.seen_at <= since && this.db.prepare('SELECT COUNT(*) AS n FROM studio_members WHERE room_id=? AND active=1 AND seen_at>?').get(room.id, since).n >= this.roomLimit) {
-        fail(409, 'La sala está llena. Esperando una plaza para reconectar.', 'room_full');
+      if (member.seen_at <= since) {
+        const count=this.db.prepare('SELECT COUNT(*) AS n FROM studio_members WHERE room_id=? AND active=1 AND seen_at>?').get(room.id,since).n;
+        const capacity=this.meetings.limit(room,this.roomLimit);
+        if(count>=capacity)fail(409, 'La sala está llena. Esperando una plaza para reconectar.', 'room_full');
+        if(count>=50 && capacity>50 && member.role==='participant'){
+          member.role='observer';
+          this.db.prepare("UPDATE studio_members SET role='observer' WHERE room_id=? AND user_id=?").run(room.id,user.id);
+        }
       }
       this.db.prepare('UPDATE studio_members SET seen_at=? WHERE room_id=? AND user_id=?').run(this.now(), room.id, user.id);
     }
@@ -467,6 +474,7 @@ class StudioService {
       roomId: room.room_id, serverTime:this.now(), hostId: room.host_id, role: member.role, revision: room.revision, sequence, hasMore: sequence < latestSequence,
       chatEnabled: true, chat: chat.slice(start).filter(row => row.audience.has(member.user_id)).map(row => row.message),
       stateSequence: room.state_sequence,
+      meeting:this.meetings.sync(room,members.filter(m=>m.seen_at>this.now()-PRESENCE_MS).map(m=>m.user_id)),
       authorityOnline:members.some(row=>row.user_id===room.host_id&&row.seen_at>this.now()-PRESENCE_MS),
       voice:this.media&&this.media.voice.state(room.id),
       needsSnapshot, state: needsSnapshot ? JSON.parse(room.state) : undefined,
@@ -698,8 +706,11 @@ class StudioService {
         // room code. Authoring still requires an explicit editor share.
         const previous = this.db.prepare('SELECT * FROM studio_members WHERE room_id=? AND user_id=?').get(room.id, user.id);
         const count = this.db.prepare('SELECT COUNT(*) AS count FROM studio_members WHERE room_id=? AND active=1 AND seen_at>?').get(room.id, this.now() - PRESENCE_MS).count;
-        if (count >= this.roomLimit && (!previous || !previous.active || previous.seen_at <= this.now() - PRESENCE_MS)) fail(409, 'Esta sala alcanzó el límite de '+this.roomLimit+' participantes.', 'room_full');
-        const role = room.host_id === user.id ? 'host' : data.role === 'observer' ? 'observer' : 'participant';
+        const limit=this.meetings.limit(room,this.roomLimit);
+        if (count >= limit && (!previous || !previous.active || previous.seen_at <= this.now() - PRESENCE_MS)) fail(409, 'Esta sala alcanzó el límite de '+limit+' participantes.', 'room_full');
+        const keepPlace=previous?.active && previous.role==='participant' && previous.seen_at>this.now()-PRESENCE_MS;
+        const audience=count>=50 && limit>50 && !keepPlace;
+        const role=room.host_id===user.id?'host':data.role==='observer'||audience?'observer':'participant';
         this.access.checkQuota(room.host_id, 1024);
         this.db.prepare(`INSERT INTO studio_members(room_id,user_id,role,active,pose,seen_at) VALUES(?,?,?,1,NULL,?)
           ON CONFLICT(room_id,user_id) DO UPDATE SET role=excluded.role,active=1,pose=NULL,seen_at=excluded.seen_at`)
@@ -726,7 +737,7 @@ class StudioService {
           this.db.prepare('UPDATE studio_members SET active=0 WHERE room_id=?').run(room.id);
           // A finished code cannot be resumed. Retire its transient payloads
           // so invisible closed rooms cannot permanently exhaust the account.
-          for(const table of ['studio_locks','studio_workshop_locks','studio_room_events','studio_room_receipts','studio_room_workshops'])this.db.prepare('DELETE FROM '+table+' WHERE room_id=?').run(room.id);
+          for(const table of ['studio_meetings','studio_locks','studio_workshop_locks','studio_room_events','studio_room_receipts','studio_room_workshops'])this.db.prepare('DELETE FROM '+table+' WHERE room_id=?').run(room.id);
           this.practices?.retireRoomJournal?.(room.id);
           this.db.exec('COMMIT');
         } catch(error) { this.db.exec('ROLLBACK'); throw error; }
@@ -779,6 +790,14 @@ class StudioService {
           const data=await roomBody(importing?1500000:65536);
           if(importing&&data.action!=='open-artwork')fail(400,'Se esperaba una copia de arte.');
           send(200,this.workshop.apply(user,room,member,data));
+        } else if(parts.length===3&&parts[2]==='meeting'&&method==='POST'){
+          const data=await roomBody(1024);
+          if(member.role==='observer'&&data?.action==='present')fail(403,'El atril está reservado para participantes.');
+          const online=this.db.prepare('SELECT user_id FROM studio_members WHERE room_id=? AND active=1 AND seen_at>? ORDER BY role,user_id')
+            .all(room.id,this.now()-PRESENCE_MS).map(m=>m.user_id);
+          const meeting=this.meetings.sync(room,online,user.id,data);
+          if(!meeting)fail(409,'La mesa está disponible en los lobbies de trabajo.');
+          send(200,{meeting});
         } else if(parts.length===3&&parts[2]==='voice'&&method==='POST'){
           this._limit(req,'room-voice-'+user.id,60,60000);const data=await roomBody(2048);
           if(!this.media)fail(503,'El servicio de voz no está configurado.');

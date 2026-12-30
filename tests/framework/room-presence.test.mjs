@@ -38,7 +38,7 @@ test('mesa de trabajo · el avatar conserva ambos brazos y apoya las manos sobre
  const camera=new T.PerspectiveCamera();camera.position.set(0,1.65,4);
  for(const {x,z} of seats){
   avatar.receive({position:[x,1.26,z],quaternion:[0,0,0,1],seated:true,mode:'desktop',locomotion:'seated'});
-  avatar.object.position.set(x,1.26,z);
+  assert.deepEqual(avatar.object.position.toArray(),[x,1.26,z],'Al cambiar de silla el avatar no atraviesa la mesa');
   avatar.tick(camera,.1);
   for(const [arm,side] of [['leftArm','L'],['rightArm','R']]){
    assert(avatar.rig.parts.get(arm).every(part=>part.visible));

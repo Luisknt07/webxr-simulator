@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {seats} from '../tools/collaboration/shared/meeting-seats.cjs';
+import {solid} from './LobbyBodies.js';
 import {texture} from './LobbySigns.js';
 
 // Procedural, tileable upholstery and book-matched oak. No image requests or
@@ -50,7 +50,11 @@ function rounded(w,h,d,r,bend=0){
   return geo;
 }
 
-export function meetingFurniture(root,bind,accent){
+export function meetingFurniture(root,bind,accent,layout){
+  const chairs=[];
+  const {seats,tables,format}=layout,rows=format==='rows',simple=format==='table';
+  const end=rows?seats[seats.length-1].x+.54:simple?tables[0].x+tables[0].w/2+.3:7;
+  const left=rows?-3.05:-4.31,cz=rows?-.32:-.85,depth=rows?7.5:simple?3.15:5.12;
   const oak=finish(true),weave=finish(false);
   oak.wrapS=oak.wrapT=weave.wrapS=weave.wrapT=THREE.RepeatWrapping;
   const bins=new Map(),key=new THREE.Vector3(.3,.8,.49).normalize();
@@ -88,38 +92,52 @@ export function meetingFurniture(root,bind,accent){
       fill.addColorStop(0,'#060d15e6');fill.addColorStop(1,'#060d1500');
       g.fillStyle=fill;g.fillRect(-1,-1,2,2);g.restore();
     }
+    if(seats.length>4){
+      const u=x=>1024*(x-left)/(end-left),v=z=>384+768*(z-cz)/depth;
+      for(const t of tables)shadow(u(t.x),v(t.z),700*t.w/(end-left),580*t.d/depth);
+      for(const seat of seats)shadow(u(seat.x),v(seat.z),530/(end-left),390/depth);
+      return;
+    }
     shadow(596,384,436,265);
     for(const x of [415,798]){
       shadow(x,384,178,190);
       for(const y of [128,640])shadow(x,y,137,120);
     }
   });
-  const rug=new THREE.Mesh(new THREE.PlaneBufferGeometry(3.18,3.15),new THREE.MeshBasicMaterial({map:floor}));
-  rug.name='Alfombra · mesa de trabajo';rug.rotation.x=-Math.PI/2;rug.position.set(-2.72,.013,-.85);root.add(rug);
+  const rug=new THREE.Mesh(new THREE.PlaneBufferGeometry(end-left,depth),new THREE.MeshBasicMaterial({map:floor}));
+  rug.name='Alfombra · mesa de trabajo';rug.rotation.x=-Math.PI/2;rug.position.set((end+left)/2,.013,cz);root.add(rug);
   const shell='#2d485b',alloy='#b6c1ca',dark='#172532',brass='#d6ae77';
   // Chamfered tabletop, recessed cable spine and two ribbed pedestal bases.
-  const top=rounded(2.52,.97,1.10,.47);
-  top.scale(1,.053/.97,1);
-  add(top,-2.42,.747,-.85,'#ffc685','wood');
-  add(rounded(2.46,.95,1.05,.45).scale(1,.046/.95,1),-2.42,.704,-.85,'#b68251','wood');
-  add(rounded(2.4,.94,1.01,.43).scale(1,.035/.94,1),-2.42,.67,-.85,dark);
-  for(const x of [-3.02,-1.82]){
-    drum(x,.054,-.85,.279,.251,.072,dark);
-    drum(x,.093,-.85,.227,.218,.016,brass);
-    drum(x,.37,-.85,.20,.17,.56,shell);
-    for(let j=0;j<32;j++){
-      const a=j*Math.PI/16;
-      cuboid(x+.183*Math.sin(a),.373,-.85+.183*Math.cos(a),.014,.55,.013,dark,'frame',new THREE.Euler(-.054,a,0,'YXZ'));
+  for(const {x,z,w,d} of tables){
+    solid(root,'Mesa de trabajo',x,z,w,.78,d);
+    const radius=simple?.47:rows?.055:.12;
+    for(const [rim,y,h,tone,kind] of [[0,.747,.053,'#ffc685','wood'],[.045,.704,.046,'#b68251','wood'],[.08,.67,.035,dark,'frame']]){
+      add(rounded(w-rim,.97,d-rim,radius-rim*.35).scale(1,h/.97,1),x,y,z,tone,kind);
+    }
+    const long=w>d,length=long?w:d,legs=Math.max(2,Math.ceil(length/2.2));
+    for(let j=0;j<legs;j++){
+      const offset=(length-1.32)*(j/(legs-1)-.5);
+      const px=x+(long?offset:0),pz=z+(long?0:offset),r=rows?.155:.265;
+      drum(px,.054,pz,r,r*.95,.072,dark);
+      drum(px,.093,pz,r*.86,r*.82,.016,brass);
+      drum(px,.37,pz,r*.75,r*.65,.56,shell);
+      if(!rows)for(let k=0;k<32;k++){
+        const a=k*Math.PI/16;
+        cuboid(px+.183*Math.sin(a),.373,pz+.183*Math.cos(a),.014,.55,.013,dark,'frame',new THREE.Euler(-.054,a,0,'YXZ'));
+      }
     }
   }
-  add(rounded(1.52,.12,.183,.05).scale(1,.18,1),-2.42,.776,-.85,dark);
-  for(const x of [-2.94,-1.90]){
-    drum(x,.79,-.85,.066,.064,.018,'#080f16');
-    drum(x,.801,-.85,.045,.045,.007,alloy);
-    for(let j=-3;j<=3;j++)cuboid(x+.01*j,.805,-.85,.005,.003,.055,dark);
+  if(simple){
+    add(rounded(1.52,.12,.183,.05).scale(1,.18,1),-2.42,.776,-.85,dark);
+    for(const x of [-2.94,-1.90]){
+      drum(x,.79,-.85,.066,.064,.018,'#080f16');
+      drum(x,.801,-.85,.045,.045,.007,alloy);
+      for(let j=-3;j<=3;j++)cuboid(x+.01*j,.805,-.85,.005,.003,.055,dark);
+    }
   }
   for(const [i,seat] of seats.entries()){
     const {x,z,yaw}=seat;
+    chairs.push(solid(root,'Silla '+(i+1),x,z,.64,1.04,.60,yaw));
     function local(geo,dx,y,dz,tone,kind,lean=0){
       add(geo,x+dx*Math.cos(yaw)+dz*Math.sin(yaw),y,z-dx*Math.sin(yaw)+dz*Math.cos(yaw),tone,kind,
         new THREE.Euler(lean,yaw,0,'YXZ'));
@@ -142,6 +160,12 @@ export function meetingFurniture(root,bind,accent){
     for(const sign of [-1,1]){
       local(rounded(.033,.234,.044,.015),.29*sign,.548,.055,alloy);
       local(rounded(.065,.044,.266,.021),.29*sign,.668,.006,shell,fabric);
+    }
+    if(!simple){
+      const angle=yaw===Math.PI/2?yaw:z<-.85?Math.PI:0;
+      const reach=rows?.59:.66;
+      add(rounded(.63,.014,.30,.006),x-reach*Math.sin(angle),.776,z-reach*Math.cos(angle),'#29404b','frame',new THREE.Euler(0,angle,0));
+      continue;
     }
     const dz=z<-.85?-.321:.321;
     add(rounded(.695,.014,.349,.006),x,.776,-.85+dz,'#29404b');
@@ -180,4 +204,5 @@ export function meetingFurniture(root,bind,accent){
     }else mesh.name='Mesa de trabajo · '+kind;
     root.add(mesh);
   }
+  return chairs;
 }

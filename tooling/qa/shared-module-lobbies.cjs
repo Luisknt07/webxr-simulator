@@ -92,6 +92,59 @@ async function run(){
         await new Promise(resolve=>setTimeout(resolve,1200));
         await host.screenshot('mesa-equipo');
         await other.screenshot('mesa-equipo-2');
+        if(process.argv.includes('--conference')){
+          const peers=[],base='/api/studio/rooms/';
+          for(let i=0;i<8;i++){
+            const signup=await request(fixture.origin,'/api/studio/register','POST',{username:'qa_desk_'+i,password});
+            assert.equal(signup.status,201,signup.text.slice(0,96));
+            const auth=[signup.headers['set-cookie'][0].split(';')[0],signup.json.user.id];
+            const enter=await request(fixture.origin,base+'join','POST',{code:created.code},...auth);
+            assert.equal(enter.status,200,enter.text.slice(0,96));peers.push(auth);
+          }
+          for(const b of [host,other]){
+            await b.until(()=>b.evaluate('context.studio.room.meeting?.count===10 && context.lobbyMeeting.layout.seats.length===10 && !!context.lobbyMeeting.seat'),'Sin mesa de diez',15000);
+            const status=await b.call(()=>{
+              const c=context,h=c.editorRoots.hall,ids=Object.values(c.studio.room.meeting.indices);
+              const base=h.getObjectByName('Bases de exposición'),eye=c.camera.position.clone();
+              const free=(x,z)=>c.collisionWorld.canOccupyCapsule(eye.set(x,1.67,z),{radius:.25,height:1.65,eyeHeight:1.65});
+              return {unique:new Set(ids).size,post:base?.visible,seat:c.studio.room.meeting.indices[c.studio.client.user.id],
+                free:free(1.697,-2.58),through:free(.1,-.85),format:c.lobbyMeeting.layout.format};
+            });
+            console.log('Conferencia',status);
+            assert.deepEqual(status,{unique:10,post:false,seat:b===host?0:2,free:true,through:false,format:'table'});
+          }
+          await host.screenshot('mesa-diez-pizarra');
+          await host.evaluate('context.lobbyMeeting.turn(true)');
+          await host.screenshot('mesa-diez');
+          await host.evaluate("context.studio.open('rooms')");
+          await host.until(()=>host.evaluate('!!document.querySelector("[data-meeting-status]")'),'Faltan controles de mesa');
+          await host.screenshot('mesa-controles');
+          await host.call(()=>{
+            const panel=document.querySelector('[data-meeting-controls]');
+            const [mode,limit]=panel.querySelectorAll('select');
+            mode.value='workshop';limit.value='20';
+            Array.from(panel.querySelectorAll('button')).find(b=>b.textContent==='Aplicar').click();
+          });
+          await host.until(()=>host.evaluate('context.studio.room.meeting.limit===20'),'No se aplicó el aforo');
+          await host.evaluate('context.studio.close()');
+          await other.until(()=>other.evaluate("context.lobbyMeeting.layout.format==='u'"),'Falta la mesa en U');
+          await other.evaluate('context.lobbyMeeting.change()');
+          assert.notEqual(await other.evaluate('context.studio.room.meeting.indices[context.studio.client.user.id]'),2);
+          await host.evaluate('context.lobbyMeeting.present()');
+          await host.until(()=>host.evaluate('context.lobbyMeeting.presenting&&!context.lobbyMeeting.seat'),'Sin atril');
+          await new Promise(resolve=>setTimeout(resolve,1200));
+          await host.screenshot('mesa-taller');
+          await host.evaluate("context.lobbyMeeting.configure('auditorium',50)");
+          await other.until(()=>other.evaluate("context.lobbyMeeting.layout.format==='rows'"),'Faltan las filas');
+          await new Promise(resolve=>setTimeout(resolve,1200));
+          await host.screenshot('mesa-filas');
+          await host.evaluate('context.lobbyMeeting.sit(0)');
+          await host.until(()=>host.evaluate('!!context.lobbyMeeting.seat'),'No se pudo volver del atril');
+          await host.evaluate("context.lobbyMeeting.configure('auto',10)");
+          for(const auth of peers)assert.equal((await request(fixture.origin,base+created.id+'/leave','POST',{},...auth)).status,200);
+          await host.until(()=>host.evaluate('context.lobbyMeeting.layout.seats.length===4'),'La mesa no se contrajo');
+          await other.until(()=>other.evaluate('context.lobbyMeeting.layout.seats.length===4'),'La invitada no recuperó la mesa');
+        }
         await host.evaluate('context.lobbyMeeting.leave()');
         await other.until(()=>other.evaluate('!'+peerSeated),'El puesto sigue ocupado',10000);
         await other.evaluate('context.lobbyMeeting.leave()');
@@ -120,6 +173,16 @@ async function run(){
       if(moduleId==='artes'){
         await host.evaluate('context.studio.meeting.visit("retrato")');
         await other.until(()=>other.evaluate('context.studio.workshop.items.some(i=>i.canvasFormat==="portrait")'),'El lienzo no llegó al grupo',15000);
+      }
+      if(!museum&&process.argv.includes('--conference')){
+        await other.evaluate('context.studio.leaveRoom()');
+        await host.until(()=>host.evaluate('context.studio.room.meeting?.count===1 && !context.lobbyMeeting.expanded'),'El centro no volvió a su estado individual',15000);
+        const restored=await host.call(()=>{
+          const h=context.editorRoots.hall;
+          return h.getObjectByName('Bases de exposición').visible&&
+            !context.collisionWorld.canOccupyCapsule(context.camera.position.clone().set(1.697,1.67,-2.58),{radius:.25,height:1.65,eyeHeight:1.65});
+        });
+        assert(restored,'La exposición debe recuperar su geometría y sus colisiones');
       }
       console.log('Anfitrión e invitada · '+created.name+' · '+joined.portals.join(', '));
     });

@@ -28,10 +28,15 @@ export default class PresenceAvatar {
   else if(this.videoRoot){this.videoRoot.visible=false;this.videoMaterial.map=null;this.videoMaterial.needsUpdate=true;}this.paint();
  }
  receive(pose,at=performance.now()){
-  if(!validPresence(pose))return false;this.target={position:new THREE.Vector3().fromArray(pose.position),quaternion:new THREE.Quaternion().fromArray(pose.quaternion),hands:{},seated:pose.seated===true,active:pose.active!==false,mode:pose.mode||'desktop',locomotion:pose.locomotion||'walk',body:pose.body||null,cab:pose.cab||null};
+  if(!validPresence(pose))return false;
+  const wasSeated=!!this.target?.seated&&!this.target.cab;
+  this.target={position:new THREE.Vector3().fromArray(pose.position),quaternion:new THREE.Quaternion().fromArray(pose.quaternion),hands:{},seated:pose.seated===true,active:pose.active!==false,mode:pose.mode||'desktop',locomotion:pose.locomotion||'walk',body:pose.body||null,cab:pose.cab||null};
   for(const side of ['left','right'])if(validPose(pose[side]))this.target.hands[side]={position:new THREE.Vector3().fromArray(pose[side].position),quaternion:new THREE.Quaternion().fromArray(pose[side].quaternion),joints:pose[side].joints,source:pose[side].source};
   const trackingText=!this.target.active?'Participante inactivo':this.target.locomotion==='fly'?'Dron de inspección':pose.cab?'Operador en cabina':this.target.mode==='vr'?(pose.body?'RV · cuerpo del visor, puede incluir estimación':Object.values(this.target.hands).some(h=>h.source==='tracked')?'RV · manos medidas · cuerpo estimado':'RV · manos de mando · cuerpo estimado'):'Escritorio · postura representada';if(trackingText!==this.trackingText){this.trackingText=trackingText;this.paint();}
-   if(!this.lastPose||this.object.position.distanceToSquared(this.target.position)>9){this.object.position.copy(this.target.position);this.motionSpeed=0;this.motionPhase=0;}this.lastPose=at;return true;
+  // Interpolating across seats moves the avatar through the table.
+  const travel=this.object.position.distanceToSquared(this.target.position);
+  const meetingTransition=!pose.cab&&(wasSeated!==this.target.seated||this.target.seated&&travel>.25);
+  if(meetingTransition||!this.lastPose||travel>9){this.object.position.copy(this.target.position);this.motionSpeed=0;this.motionPhase=0;}this.lastPose=at;return true;
  }
  tick(camera,delta=1/60){
    if(!this.target)return;const dt=Math.min(.1,Math.max(.001,delta)),alpha=1-Math.exp(-18*dt),target=this.target,prior=this.object.position.clone();this.object.position.lerp(target.position,alpha);this.head.quaternion.slerp(target.quaternion,alpha);
@@ -49,7 +54,7 @@ export default class PresenceAvatar {
    }
    if(this.drone){this.drone.dispose();this.drone=null;}
    if(!camera)this.rig.root.visible=true;
-   this.poseElapsed=(this.poseElapsed||0)+delta;const interval=distance>12?.1:distance>5?1/30:1/60;if(this.rig.root.visible&&this.poseElapsed>=interval){this.poseElapsed=0;this.rig.update({...target,quaternion:this.head.quaternion,movement:{speed:this.motionSpeed,phase:this.motionPhase,yaw:this.motionYaw,time:performance.now()/1000}});}
+   this.poseElapsed=(this.poseElapsed||0)+delta;const interval=distance>12?.1:distance>5?1/30:1/60;if(this.rig.root.visible&&this.poseElapsed>=interval){this.poseElapsed=0;this.rig.update({...target,meetingPlace:this.meetingPlace,quaternion:this.head.quaternion,movement:{speed:this.motionSpeed,phase:this.motionPhase,yaw:this.motionYaw,time:performance.now()/1000}});}
  }
  dispose(){if(this.object.parent)this.object.parent.remove(this.object);if(this.drone)this.drone.dispose();this.rig.dispose();this.labelGeometry.dispose();this.labelMaterial.dispose();this.texture.dispose();if(this.videoTexture)this.videoTexture.dispose();if(this.videoGeometry)this.videoGeometry.dispose();if(this.videoMaterial)this.videoMaterial.dispose();}
 }

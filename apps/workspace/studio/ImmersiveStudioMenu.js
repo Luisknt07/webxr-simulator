@@ -399,7 +399,7 @@ export default class ImmersiveStudioMenu {
     if(!this.client.user){this.text('Inicia sesión con tu cuenta de esta instalación.',46,230,29,C.dim);this.button('room-login','Iniciar sesión',46,320,932,70,()=>this.navigate('account'),{accent:true});return;}
     const room=this.studio.room,media=this.studio.roomMedia;
     if(!room){
-      this.text('Hasta 10 personas · sala propia de la universidad',46,185,27,C.dim);
+      this.text('Sala de trabajo · únete con tu código',46,185,27,C.dim);
       this.button('room-create','Crear sala con este escenario',46,225,932,68,()=>this.run(async()=>{this.studio.prepareRoomEntry(()=>this.studio.createSharedRoom());}),{accent:true});
       this.field('code','Código de invitación',345);
       if(this.keyboardField==='code')this.paintKeyboard(445);else{this.text('Escribe el código con el teclado del panel.',46,455,27,C.dim);this.button('room-join','Unirse a la sala',46,535,932,70,()=>this.run(async()=>{const code=this.fields.code.trim();this.studio.prepareRoomEntry(()=>this.studio.joinRoom(code,'participant'));this.fields.code='';}),{accent:true});this.button('room-recent','Mis sesiones recientes',46,650,932,68,()=>this.navigate('roomRecent'));}return;
@@ -412,13 +412,35 @@ export default class ImmersiveStudioMenu {
     this.button('room-listen',media.listenLabel?media.listenLabel():media.deafened?'Escuchar sala':'Silenciar escucha',46,405,445,60,()=>this.run(()=>media.listen()),{disabled:!connected,size:25});
     if(room.hostId===mine)this.button('room-mute-all','Silenciar a los demás',514,405,464,60,()=>this.run(()=>media.voiceAction('mute-all')),{disabled:!connected,size:25});
     this.text(room.hostId===mine?'Toca un participante para silenciar su micrófono.':'Puedes encender y apagar tu micrófono cuando quieras.',46,497,24,C.dim);
-    room.participants.filter(p=>p.online).slice(0,10).forEach((p,i)=>this.button('room-person-'+p.id,(voice.requests.includes(p.id)?'✋ ':'')+short(p.displayName,23)+(media.isMuted(p.id)?' · apagado':' · encendido'),46+(i%2)*468,520+Math.floor(i/2)*54,445,46,()=>this.run(()=>media.voiceAction('mute',p.id)),{disabled:room.hostId!==mine||p.id===mine||!connected||media.isMuted(p.id),accent:!media.isMuted(p.id),size:23}));
+    const people=room.participants.filter(p=>p.online),pages=Math.ceil(people.length/10);
+    this.peoplePage=Math.min(this.peoplePage||0,Math.max(0,pages-1));
+    if(pages>1)this.button('people-page','Página '+(this.peoplePage+1)+' / '+pages+' →',756,471,222,44,()=>{this.peoplePage=(this.peoplePage+1)%pages;this.dirty=true;},{size:21});
+    people.slice(10*this.peoplePage,10*this.peoplePage+10).forEach((p,i)=>this.button('room-person-'+p.id,(voice.requests.includes(p.id)?'✋ ':'')+short(p.displayName,23)+(media.isMuted(p.id)?' · apagado':' · encendido'),46+(i%2)*468,520+Math.floor(i/2)*54,445,46,()=>this.run(()=>media.voiceAction('mute',p.id)),{disabled:room.hostId!==mine||p.id===mine||!connected||media.isMuted(p.id),accent:!media.isMuted(p.id),size:23}));
     if(connected&&media.screen)this.button('room-presentation','Presentación',46,792,445,54,()=>this.navigate('roomScreen'),{size:26});
     if(!connected&&state!=='unconfigured')this.button('room-reconnect','Reconectar',46,792,445,54,()=>this.run(()=>media.connect(room)),{size:26});
     this.button('room-manage',room.role==='host'?'Administrar sesión':'Detalles de sesión',514,792,464,54,()=>this.navigate('roomManage'),{size:26});
     const unread=this.studio.roomMedia?.unread;
     this.button('room-chat',unread?'Chat · Sin leer '+unread:'Chat de la sala',46,855,445,64,()=>this.navigate('roomChat'),{size:25});
     this.button('room-leave','Salir de la sala',514,855,464,64,()=>this.run(async()=>{await this.studio.exitRoom();this.navigate('rooms');}),{danger:true,size:25});
+  }
+  paintRoomTable(){
+    const room=this.studio.room,desk=this.studio.ctx.lobbyMeeting,plan=room?.meeting;
+    if(!plan||!desk){this.navigate('rooms');return;}
+    const slot=plan.indices[this.client.user.id];
+    this.text(plan.count+' de '+plan.limit+' en línea · '+(slot>=0?'Puesto '+(slot+1):desk.presenting?'En el atril':'De pie'),46,196,30,C.accent);
+    const run=fn=>this.run(async()=>{await fn();this.dirty=true;});
+    this.button('desk-sit',desk.seat?'Levantarme':'Sentarme',46,244,445,68,()=>run(()=>desk.seat?desk.leave():desk.sit()));
+    this.button('desk-change','Cambiar sitio',514,244,464,68,()=>run(()=>desk.change()),{disabled:!desk.seat});
+    this.button('desk-present',desk.presenting?'Dejar el atril':'Ir al atril',46,330,932,68,()=>run(()=>desk.present()),{disabled:room.role==='observer'||!!plan.presenter&&!desk.presenting});
+    if(room.role==='host'){
+      this.text('Distribución del grupo',46,458,27,C.dim);
+      ['auto','meeting','workshop','classroom','auditorium'].forEach((mode,i)=>{
+        this.button('desk-'+mode,['Automática','Reunión','Taller en U','Aula','Auditorio'][i],46+i%3*312,480+Math.floor(i/3)*74,298,62,()=>run(()=>desk.configure(mode,plan.limit)),{accent:plan.mode===mode,size:24});
+      });
+      this.text('Aforo · desde el puesto 51 se entra como observador',46,675,25,C.dim);
+      plan.limits.forEach((n,i)=>this.button('desk-limit-'+n,String(n),46+i*229,696,213,64,()=>run(()=>desk.configure(plan.mode,n)),{disabled:n<plan.count,accent:n===plan.limit}));
+    }
+    this.button('desk-back','Volver a la sala',46,830,932,64,()=>this.navigate('rooms'));
   }
   paintRoomManage(){
     const room=this.studio.room;if(!room){this.page='rooms';this.paintRooms();return;}const host=room.hostId===this.client.user.id;
@@ -434,6 +456,7 @@ export default class ImmersiveStudioMenu {
         this.button('room-finish','Finalizar para todos',46,652,932,64,()=>{this.roomManagementConfirmation='close';this.dirty=true;},{danger:true});
       }
     }else this.text('El creador controla el reloj y administra la sesión.',46,420,28,C.dim);
+    if(room.meeting&&this.studio.ctx.lobbyMeeting)this.button('room-table','Mesa de trabajo · '+room.meeting.count+' / '+room.meeting.limit,46,740,932,64,()=>this.navigate('roomTable'),{accent:true});
     this.button('room-manage-back','Volver a la sala',46,830,932,64,()=>this.navigate('rooms'));
   }
   paintRoomScreen(){
@@ -578,12 +601,12 @@ export default class ImmersiveStudioMenu {
       return;
     }
     const d = this.drawing; spatial.panel(d,WIDTH,HEIGHT);
-    const names = {capture:'Cámara',workshop:'Taller RV',workshopItems:'Módulos y objetos',workshopMove:'Colocar elemento',home: 'SMART-TWIN Simulator',avatar:'Mi avatar',roomManage:'Administrar sesión',roomRecent:'Mis sesiones recientes',rooms:'Sala grupal',roomChat:'Chat de la sala',roomScreen:'Monitor de presentación', account: 'Iniciar sesión', register: 'Crear cuenta', scenes: 'Rutas de prácticas', practiceRoute:'Prácticas de la ruta', practiceSetup:'Configurar ensayo',practice:'Misión activa',practiceGuide:'Guía y planos', projects: 'Mis proyectos', projectScenes: 'Escenarios del proyecto', settings: 'Ajustes del visor', controls: 'Controles VR', users: 'Usuarios · resumen', classroom: 'Mis prácticas', progress: 'Mi progreso'};
+    const names = {capture:'Cámara',workshop:'Taller RV',workshopItems:'Módulos y objetos',workshopMove:'Colocar elemento',home: 'SMART-TWIN Simulator',avatar:'Mi avatar',roomTable:'Mesa de trabajo',roomManage:'Administrar sesión',roomRecent:'Mis sesiones recientes',rooms:'Sala grupal',roomChat:'Chat de la sala',roomScreen:'Monitor de presentación', account: 'Iniciar sesión', register: 'Crear cuenta', scenes: 'Rutas de prácticas', practiceRoute:'Prácticas de la ruta', practiceSetup:'Configurar ensayo',practice:'Misión activa',practiceGuide:'Guía y planos', projects: 'Mis proyectos', projectScenes: 'Escenarios del proyecto', settings: 'Ajustes del visor', controls: 'Controles VR', users: 'Usuarios · resumen', classroom: 'Mis prácticas', progress: 'Mi progreso'};
     this.text(short(names[this.page] || 'SMART-TWIN Simulator',27),46,67,this.page==='home'?31:32,C.text,'bold');this.text(this.busy?'Procesando…':'SMART-TWIN · Tu espacio inmersivo',46,106,22,C.dim);
     this.button('exit-vr',this.exiting?'Saliendo…':'Salir de RV',600,34,168,64,()=>this.exitVR(),{size:23,danger:true,disabled:this.exiting});
     this.button('close','×',904,30,74,72,()=>this.close(),{size:38});
     if(this.page!=='home')this.button('home','Inicio',780,34,112,64,()=>this.navigate('home'),{size:23});
-    if (this.page === 'home') this.paintHome(); else if(this.page==='capture')this.paintCapture();else if(this.page==='roomManage')this.paintRoomManage();else if(this.page==='roomChat')this.paintRoomChat();else if(this.page==='roomScreen')this.paintRoomScreen();else if(this.page==='avatar')this.paintAvatar();else if(this.page==='rooms')this.paintRooms();else if (this.page === 'account' || this.page === 'register') this.paintAccount(); else if (this.page === 'settings') this.paintSettings(); else if (this.page === 'modules') this.paintModules(); else if (this.page === 'controls') this.paintControls(); else if(this.workshopPages.paint()){}else if(this.practicePages.paint()){} else this.paintList();
+    if (this.page === 'home') this.paintHome(); else if(this.page==='capture')this.paintCapture();else if(this.page==='roomTable')this.paintRoomTable();else if(this.page==='roomManage')this.paintRoomManage();else if(this.page==='roomChat')this.paintRoomChat();else if(this.page==='roomScreen')this.paintRoomScreen();else if(this.page==='avatar')this.paintAvatar();else if(this.page==='rooms')this.paintRooms();else if (this.page === 'account' || this.page === 'register') this.paintAccount(); else if (this.page === 'settings') this.paintSettings(); else if (this.page === 'modules') this.paintModules(); else if (this.page === 'controls') this.paintControls(); else if(this.workshopPages.paint()){}else if(this.practicePages.paint()){} else this.paintList();
     if (this.error || this.notice) { d.fillStyle = '#10212d'; d.fillRect(32, 918, WIDTH - 64, 38); this.text(short(this.error || this.notice, 90), 46, 945, 23, this.error ? C.error : C.accent); }
     this.texture.needsUpdate = true; this.dirty = false;
   }

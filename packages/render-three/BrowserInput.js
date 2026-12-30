@@ -307,6 +307,7 @@ export default class BrowserInput {
           ? ctx.collisionWorld.moveSphere(this.from, this.to, .18) : this.to;
         ctx.cameraRig.position.add(target.sub(this.from));
       } else if (x || y) {
+        ctx.lobbyMeeting?.leave();
         ctx.camera.getWorldDirection(this.forward); this.forward.y = 0; this.forward.normalize(); this.right.crossVectors(this.forward, UP).normalize();
         const seconds = Number.isFinite(delta) ? Math.min(.1, Math.max(0, delta)) : 0, speed = this.running || key('ShiftLeft') || key('ShiftRight') ? 4 : 2;
         const stride = seconds * speed / Math.max(1, Math.hypot(clamp(x), clamp(y)));

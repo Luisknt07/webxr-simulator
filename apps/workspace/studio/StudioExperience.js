@@ -724,6 +724,11 @@ export default class StudioExperience {
       const actions=el('div',undefined,summary,'studio-session-actions');
       button(actions,'Copiar invitación',()=>this.guard(async()=>{await navigator.clipboard.writeText(this.roomInvitation());this.message('Invitación copiada.');}),'studio-primary');
       button(actions,'Personalizar mi avatar',()=>this.open('avatar'));
+      if(this.room.meeting){
+        const space=el('div',undefined,content);
+        space.dataset.meetingControls='';
+        if(this.ctx.lobbyMeeting)this.meetingControls(space);
+      }
       const contacts=el('div',undefined,content,'studio-session-actions');button(contacts,'Participantes y micrófonos',()=>this.open('participants'));button(contacts,'Chat de la sala',()=>this.open('chat'));
       if(this.room.role==='host'){
         const admin=el('section',undefined,content,'studio-card');admin.setAttribute('aria-label','Administrar sesión');el('h2','Administrar sesión',admin);
@@ -765,19 +770,58 @@ export default class StudioExperience {
       }
     }).catch(error=>{if(recent.isConnected)loading.textContent='No se pudo cargar la lista: '+error.message;});
   }
+  meetingControls(content){
+    const desk=this.ctx.lobbyMeeting,plan=this.room.meeting;
+    const card=el('section',undefined,content,'studio-card');
+    el('h2','Mesa de trabajo',card);
+    el('p','',card,'studio-muted').dataset.meetingStatus='';
+    const actions=el('div',undefined,card,'studio-session-actions');
+    const run=fn=>this.guard(async()=>{await fn();this.renderRoomSessionStatus();});
+    button(actions,'Sentarme',()=>run(()=>desk.seat?desk.leave():desk.sit())).dataset.desk='sit';
+    button(actions,'Cambiar sitio',()=>run(()=>desk.change())).dataset.desk='change';
+    button(actions,'Ir al atril',()=>run(()=>desk.present())).dataset.desk='present';
+    button(actions,'Seguir la voz',()=>run(()=>desk.toggleFollow())).dataset.desk='follow';
+    if(this.room.role!=='host')return;
+    const controls=el('div',undefined,card,'studio-session-actions');
+    const select=(label,list,value)=>{
+      const wrapper=el('label',label+' ',controls),field=el('select',undefined,wrapper);
+      for(const [id,text] of list)el('option',text,field).value=id;
+      field.value=value;return field;
+    };
+    const mode=select('Distribución',[['auto','Automática'],['meeting','Reunión'],['workshop','Taller en U'],['classroom','Aula'],['auditorium','Auditorio']],plan.mode);
+    const limit=select('Aforo',plan.limits.map(n=>[n,n+' personas']),plan.limit);
+    button(controls,'Aplicar',()=>run(()=>desk.configure(mode.value,Number(limit.value))),'studio-primary');
+    el('p','La mesa se amplía con el grupo. Desde 11 personas se abre en U y desde 21 se organizan filas. A partir del puesto 51 se ingresa como observador.',card,'studio-muted');
+  }
   roomConfirmation(parent,label,description,action){
     const box=el('div',undefined,parent,'studio-session-confirm'),trigger=button(box,label,()=>{trigger.hidden=true;confirm.hidden=false;} ,'studio-session-danger'),confirm=el('div',undefined,box);confirm.hidden=true;el('p',description,confirm,'studio-muted');
     const actions=el('div',undefined,confirm,'studio-session-actions');button(actions,'Cancelar',()=>{confirm.hidden=true;trigger.hidden=false;});
     const accept=button(actions,label,()=>this.guard(async()=>{accept.disabled=true;try{await action();confirm.hidden=true;trigger.hidden=false;}finally{accept.disabled=false;}}),'studio-session-danger');
   }
   renderRoomSessionStatus(){
-    if(this.room&&this.immersiveMenu&&this.immersiveMenu.opened&&['rooms','roomManage'].includes(this.immersiveMenu.page)){
-      const signature=[this.room.id,this.editor.simulationPaused,this.roomError,this.room.participants.map(person=>person.id+':'+person.displayName+':'+person.online).join('|')].join('/');
+    if(this.room&&this.immersiveMenu&&this.immersiveMenu.opened&&['rooms','roomManage','roomTable'].includes(this.immersiveMenu.page)){
+      const signature=[this.room.id,this.room.meeting?.revision,this.editor.simulationPaused,this.roomError,this.room.participants.map(person=>person.id+':'+person.displayName+':'+person.online).join('|')].join('/');
       if(signature!==this.roomPanelSignature){this.roomPanelSignature=signature;this.immersiveMenu.dirty=true;}
     }
     if(!this.room||!this.content||this.page!=='rooms')return;
     const status=this.content.querySelector('[data-room-session-status]'),pause=this.content.querySelector('[data-room-pause]');
     const online=this.room.participants.filter(person=>person.online).length;
+    const space=this.content.querySelector('[data-meeting-controls]');
+    if(space&&!space.childElementCount&&this.room.meeting&&this.ctx.lobbyMeeting)this.meetingControls(space);
+    const plan=this.room.meeting,desk=this.ctx.lobbyMeeting,info=this.content.querySelector('[data-meeting-status]');
+    if(desk&&plan&&info){
+      const i=plan.indices[this.client.user.id],busy=Object.values(plan.indices).filter(i=>i>=0).length;
+      const layout=desk.layout;
+      info.textContent=online+' de '+plan.limit+' en línea · '+({table:'Mesa',u:'Taller en U',rows:'Filas'})[layout.format]+
+        ' · '+busy+' de '+layout.seats.length+' puestos ocupados'+(i>=0?' · Tu puesto '+(i+1):'');
+      const control=name=>this.content.querySelector('[data-desk="'+name+'"]');
+      control('sit').textContent=desk.seat?'Levantarme':'Sentarme';
+      control('change').disabled=!desk.seat||busy>=layout.seats.length;
+      control('present').textContent=desk.presenting?'Dejar el atril':'Ir al atril';
+      control('present').disabled=this.room.role==='observer'||!!plan.presenter&&!desk.presenting;
+      control('follow').textContent=desk.following?'Dejar de seguir la voz':'Seguir la voz';
+      control('follow').disabled=!desk.seat||!!this.ctx.vrMode;
+    }
     if(status)status.textContent=this.roomError||(online+(online===1?' persona en línea · ':' personas en línea · ')+(this.editor.simulationPaused&&this.room.role==='host'?'Simulación pausada':'Conectado'));
     if(pause)pause.textContent=this.editor.simulationPaused?'Reanudar simulación':'Pausar simulación';
   }
@@ -869,6 +913,7 @@ export default class StudioExperience {
         this.applyRemoteState(room.state);
       }
     }
+    if(this.room?.id===room.id&&this.room.meeting?.revision>room.meeting?.revision)room.meeting=this.room.meeting;
     const previousVoice=this.room&&this.room.voice;if(previousVoice&&room.voice&&previousVoice.revision>room.voice.revision)room.voice=previousVoice;
     this.roomRevision = room.revision; this.room = room; this.roomError = room.authorityOnline===false?'El creador está desconectado. La simulación espera su regreso.':null;if(this.roomMedia)this.roomMedia.syncVoice(room.voice);if(room.authorityOnline===false&&this.roomVisuals)this.roomVisuals.clear();
     if(room.chat?.length)this.roomMedia?.receiveChat(room.chat);
@@ -1054,7 +1099,7 @@ export default class StudioExperience {
     if(this.sceneDrone)this.sceneDrone.update(now);
     if(this.practiceGuideAvatar)this.practiceGuideAvatar.frame(now);
     if(this.roomVisuals&&this.room)this.roomVisuals.tick(this.lastAvatarTime?Math.min(.1,(now-this.lastAvatarTime)/1000):1/60);
-    if(this.roomMedia&&this.room){this.roomMedia.tick();const delta=this.lastAvatarTime?Math.min(.1,(now-this.lastAvatarTime)/1000):1/60,voice=this.roomMedia.voiceState();for(const [id,avatar]of this.avatars){const presence=avatar.userData.presence;if(presence){const remote=this.roomMedia.received.get(id);presence.voice(this.roomMedia.isMuted(id)||!remote||remote.muted,this.roomMedia.speakers.has(id),voice.requests.includes(id));presence.setVideo(this.roomMedia.videoElement(id));presence.tick(this.ctx.vrMode&&this.ctx.renderer&&this.ctx.renderer.xr&&this.ctx.renderer.xr.getCamera?this.ctx.renderer.xr.getCamera(this.ctx.camera):this.ctx.camera,delta);}}this.lastAvatarTime=now;}
+    if(this.roomMedia&&this.room){this.roomMedia.tick();const delta=this.lastAvatarTime?Math.min(.1,(now-this.lastAvatarTime)/1000):1/60,voice=this.roomMedia.voiceState();for(const [id,avatar]of this.avatars){const presence=avatar.userData.presence;if(presence){presence.meetingPlace=this.ctx.lobbyMeeting?.layout.seats[this.room.meeting?.indices[id]];const remote=this.roomMedia.received.get(id);presence.voice(this.roomMedia.isMuted(id)||!remote||remote.muted,this.roomMedia.speakers.has(id),voice.requests.includes(id));presence.setVideo(this.roomMedia.videoElement(id));presence.tick(this.ctx.vrMode&&this.ctx.renderer&&this.ctx.renderer.xr&&this.ctx.renderer.xr.getCamera?this.ctx.renderer.xr.getCamera(this.ctx.camera):this.ctx.camera,delta);}}this.lastAvatarTime=now;}
     if (this.presentation && this.room && this.room.role !== 'host') this.presentation.tick(this.editor.simulation,key=>this.roomVisuals&&this.roomVisuals.drives(key));
     // Presentation remains live while peer physics is paused, and runs after
     // the latest replicated transforms so no held/released outline stays behind.

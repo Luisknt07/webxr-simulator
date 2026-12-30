@@ -71,6 +71,7 @@ export default class XRLocomotion {
     return resolved;
   }
   move(x, y, delta) {
+    if((x||y)&&this.ctx.lobbyMeeting?.seat){this.ctx.lobbyMeeting.leave();return true;}
     const ctx = this.ctx, rig = ctx.cameraRig, camera = this.trackedCamera();
     if (!camera || !camera.matrixWorld) return false;
     this.head.setFromMatrixPosition(camera.matrixWorld);

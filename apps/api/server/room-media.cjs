@@ -30,7 +30,7 @@ class RoomMedia {
   const token=sign(this.secret,this.key,{sub:user.id,name:user.display_name,nbf:now-5,exp,video:{room:roomName,roomJoin:true,canSubscribe:true,canPublish:false,canPublishSources:['microphone','camera'],canPublishData:true,canUpdateOwnMetadata:false}});
   this.sessions.set(room.id+':'+user.id,{req:{headers:{cookie:req.headers.cookie}},userId:user.id,roomId:room.id,roomName});
   const remote=req.socket&&req.socket.remoteAddress,loopback=!req.studioSecure&&['127.0.0.1','::1','::ffff:127.0.0.1'].includes(remote);
-  return{url:loopback&&this.loopbackURL||this.url,token,expiresAt:exp*1000,participantId:user.id,roomName,maxParticipants:this.studio.roomLimit||10};
+  return{url:loopback&&this.loopbackURL||this.url,token,expiresAt:exp*1000,participantId:user.id,roomName,maxParticipants:this.studio.meetings?.limit(room,this.studio.roomLimit)||this.studio.roomLimit||10};
  }
  revoke(roomId,userId){
   if(this.studio.db)this.voice.clear(roomId,userId);
