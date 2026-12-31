@@ -1,3 +1,4 @@
+import {createWing} from '../../modules/salud/ClinicalWing.js';
 import {createLab} from '../../modules/salud/HealthLab.js';
 import {portalLayout} from '../../modules/lobbies.js';
 import {stationCards,originalGuide} from './StationCards.js';
@@ -26,7 +27,7 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false,placeStatio
   hall.add(root);
   const planes=[],labels=[],restore=[],owned=[],suspended=new Set();
   const name='module-portals',keys=new Map();
-  let lab,profile=null,enabled=false,guide,sign,hints,meeting,exhibits,benchBody;
+  let lab,wing,profile=null,enabled=false,guide,sign,hints,meeting,exhibits,benchBody;
   function bind(mesh,id){
     planes.push(mesh);keys.set(mesh,id);
   }
@@ -48,6 +49,7 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false,placeStatio
   function action(hit){
     if(!hit?.object?.visible)return null;
     const id=keys.get(hit.object);
+    if(id==='clinic')return wing?.action(hit);
     if(id==='health-panel'||id==='health-part')return lab?.action(hit);
     if(meeting?.team)return id==='sit'?'watch':null;
     return guide && hit?.object===guide.face ? guide.button(hit.uv):id;
@@ -55,7 +57,8 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false,placeStatio
   const launch=hit=>{
     const id=action(hit);
     if(!active()||!id)return;
-    if(keys.get(hit.object)?.startsWith('health-'))lab?.perform(id);
+    if(keys.get(hit.object)==='clinic')wing?.perform(id);
+    else if(keys.get(hit.object)?.startsWith('health-'))lab?.perform(id);
     else if(id.startsWith('page-'))guide.select(id);
     else if(id.startsWith('sample-'))hints?.inspect(id);
     else if(id==='watch')meeting.turn(false);
@@ -65,7 +68,7 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false,placeStatio
     else activate(id);
   };
   const unbind=bindDesktopPanelPointer(ctx,[{planes,get active(){return active();}}],active,{
-    stroke:(_,hit,controller,event)=>keys.get(hit.object)==='health-part'&&lab?.drag(hit,event),
+    stroke:(_,hit,controller,event)=>keys.get(hit.object)==='clinic'?wing?.drag(hit,event):keys.get(hit.object)==='health-part'&&lab?.drag(hit,event),
     whenLocked:true,at:(_,uv,hit)=>action(hit),activate:(_,hit)=>launch(hit)
   });
   ray.addState(name,{colliderMesh:planes,controller:'both',handTouchable:true,isSelectable:active,
@@ -80,6 +83,7 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false,placeStatio
   function clear(){
     (ctx.workshop||ctx.studio?.workshop)?.localPresentation?.stop();
     syncState(name,false);enabled=false;
+    wing?.dispose();wing=null;
     lab?.dispose();lab=null;
     hints?.dispose();hints=null;
     if(meeting){meeting.dispose();meeting=null;delete ctx.lobbyMeeting;}
@@ -126,7 +130,7 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false,placeStatio
     const mounts=exhibitMounts(layout.doors,layout.bubbles,next.gallery?.wideRear);
     const sampleTitle=i=>next.exhibits?.[i]?.[0];
     const targets=next.models||slots.map((slot,i)=>!layout.bubbles[i] &&
-      (layout.doors.includes(slot) || ['board','measure','web','health'].includes(slot?.tool)) ? slot : undefined);
+      (layout.doors.includes(slot) || ['board','measure','web','health','clinical'].includes(slot?.tool)) ? slot : undefined);
     const model={targets,westDoor:layout.doors[1],rearDoor:layout.doors[2],hasSample:i=>!!sampleTitle(i),bind(mesh,i){
       const link=targets[i],title=sampleTitle(i)||link.title;
       // A teaching model opens its own notes. Only a miniature of a real
@@ -174,8 +178,11 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false,placeStatio
       });
     }
     const describeDoor=lobbyGallery(root,next,publicView,bind,!mural,meet);
-    const tracks=slots.filter(s=>s?.tool==='health');
-    if(next.id==='salud'&&tracks.length)lab=createLab(ctx,root,tracks,bind,detach);
+    if(next.id==='salud'&&!empty){
+      const tracks=next.activities.filter(s=>s.tool==='health');
+      if(tracks.length)lab=createLab(ctx,root,tracks,bind,detach);
+      wing=createWing(ctx,root,bind,detach,activate,next.activities,mounts);
+    }
     const cards=stationCards(ctx,next,slots,mounts,activate,meet,welcome,targets);
     const destination=item=>({title:item.title,text:item.guide||next.guide[item.id],
       label:item.tool==='museum'?'Visitar sala':'Entrar',run:()=>activate(item.id)});
@@ -245,7 +252,7 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false,placeStatio
       }
     }
     syncState(name,enabled);
-    if(enabled)lab?.resize();
+    if(enabled){lab?.resize();wing?.tick();}
     meeting?.tick(inHall);
     if(benchBody&&inHall){
       const w=ctx.workshop||ctx.studio?.workshop;
@@ -271,7 +278,7 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false,placeStatio
       }
     }
   }
-  return {set,show,get lab(){return lab;},get exhibits(){return meeting?.expanded?null:exhibits;},destination:mesh=>keys.get(mesh),dispose(){
+  return {set,show,get wing(){return wing;},get lab(){return lab;},get exhibits(){return meeting?.expanded?null:exhibits;},destination:mesh=>keys.get(mesh),dispose(){
     clear();profile=null;placeStations?.(null);show(false);
     delete ctx.lobbyOccluders;unbind?.();root.parent?.remove(root);delete ray.states[name];
   }};

@@ -124,6 +124,8 @@ export function mountHallModules(browser,options){
       }));
       const order=[...resolved.filter(Boolean),...rear].map(row=>row.id);
       portals.set({...profile,gallery:{order,rear,side:[],rearTitle:'Recorridos en 3D'}},resolved);
+    }else if(profile?.id==='salud'){
+      portals.set({...profile,activities:profile.activities.filter(item=>canVisit(project,item.id))},resolved,empty,extra);
     }else portals.set(profile,resolved,empty,extra);
     explore.textContent=project?.mode==='missions'?'Visitas y misiones':'Visitas';
     toggle.textContent=(local?.name||project?.title||profile?.name||'Módulos')+'  ▾';
@@ -164,6 +166,7 @@ export function mountHallModules(browser,options){
     ctx.voiceAssistant?.syncContext();
   }
   function reset(){
+    portals.wing?.close();
     activity=null;
     expand(false);
     controls.endFocus();
@@ -202,6 +205,7 @@ export function mountHallModules(browser,options){
   }
   function visit(id){
     return run(async()=>{
+      if(id==='lobby' && portals.wing){reset();await go(0);return;}
       if(id==='lobby' && museum && canVisit(project,id)){
         reset();
         if(project.id==='museo')museum.set(id);
@@ -212,6 +216,11 @@ export function mountHallModules(browser,options){
       if(!item)return;
       if(ctx.vrMode && (item.screenOnly||item.tool==='egypt'))return notice('Sal de la sesión de realidad virtual y abre esta visita en el navegador.');
       reset();
+      if(item.tool==='clinical' && portals.wing){
+        portals.wing.open(id);
+        await go(0,portals.wing.viewpoint());
+        activity=item;return;
+      }
       if(item.tool==='health' && portals.lab){
         portals.lab.open(id);
         await go(0,portals.lab.viewpoint());
@@ -330,7 +339,7 @@ export function mountHallModules(browser,options){
       if(activity?.tool==='health')return entries().find(item=>item.id===portals.lab?.track) || activity;
       return activity;
     },
-    get studyView(){return activity?.tool==='health'?portals.lab?.viewpoint():undefined;},
+    get studyView(){return activity?.tool==='clinical'?portals.wing?.viewpoint():activity?.tool==='health'?portals.lab?.viewpoint():undefined;},
     select,visit,update,
     label(mesh){
       const id=portals.destination(mesh);
@@ -341,7 +350,7 @@ export function mountHallModules(browser,options){
       if(id==='sit'||id?.startsWith('seat-'))return ctx.lobbyMeeting?.team?'Ver pantalla':'Sentarme a la mesa';
       return id==='meet'?'Sala grupal':entries().find(row=>row.id===id)?.title||'Entrar';
     },
-    home(){activity=null;controls.endFocus();},
+    home(){portals.wing?.close();activity=null;controls.endFocus();},
     xrRows(){
       if(museum)return museum.xrRows();
       if(ctx.lobbyMeeting?.seat)return [['table','Levantarme',table],['meet','Sala grupal',options.openRooms]];

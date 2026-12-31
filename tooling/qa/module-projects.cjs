@@ -106,7 +106,11 @@ async function run(){
           if(id==='salud'){
             await click('[data-category="Mis proyectos"] a.project-card');
             await wait('window.context?.studio?.meeting?.profile?.id==="salud"');
+            await b.evaluate('context.studio.meeting.visit("hospital")');
+            await wait('context.editorRoots.hall.getObjectByName("Ala clínica")?.userData.ready');
+            assert(await b.evaluate('context.cameraRig.position.x>30'));
             await b.evaluate('context.studio.meeting.visit("cirugia")');
+            assert(await b.evaluate('!context.editorRoots.hall.getObjectByName("Ala clínica")'));
             await wait('context.editorRoots.hall.getObjectByName("Laboratorio de salud")?.children[1]?.children[0]?.name==="Colon ascendente"');
             assert.equal(await b.evaluate('context.studio.meeting.portals.lab.track'),'cirugia');
             assert.equal(await b.evaluate('document.querySelector(".studio-brand small").textContent'),'Salud y medicina');

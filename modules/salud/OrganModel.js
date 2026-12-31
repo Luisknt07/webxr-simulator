@@ -67,9 +67,33 @@ export async function loadOrgan(organ,signal){
       m.userData.style={origin,radius,tint};
       group.add(m);
     });
-    return {group,dispose:()=>release(group)};
+    return {group,center,diameter,dispose:()=>release(group)};
   }catch(e){release(group);throw e;}
   finally{release(source);}
+}
+
+// Replace the lobby's lightweight placeholder without replacing the original
+// pick target, so its label, meeting visibility and cleanup stay in sync.
+export async function previewOrgan(mesh,organ,yaw,signal){
+  const asset=await loadOrgan(organ,signal);
+  try{
+    if(signal.aborted)return;
+    const parts=asset.group.children,geometry=combine(parts);
+    const colors=new Float32Array(geometry.attributes.position.count*3);
+    let offset=0;
+    for(const p of parts){
+      const tint=p.material.uniforms.tint.value;
+      for(let j=0;j<p.geometry.attributes.position.count;j++,offset+=3)tint.toArray(colors,offset);
+    }
+    geometry.setAttribute('color',new T.BufferAttribute(colors,3));
+    const size=geometry.boundingBox.getSize(new T.Vector3());
+    const s=.55/Math.max(size.x,size.y,size.z);
+    geometry.scale(s,s,s);geometry.rotateY(yaw);
+    mesh.position.y=1.082+size.y*s/2;
+    mesh.geometry.dispose();mesh.material.dispose();
+    mesh.geometry=geometry;
+    mesh.material=new T.MeshPhongMaterial({vertexColors:T.VertexColors,shininess:19,side:T.DoubleSide});
+  }finally{asset.dispose();}
 }
 
 export function displayParts(group,selection,mode){

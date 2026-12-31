@@ -168,11 +168,15 @@ export default class SharedLobby {
       if(this.studio.room && this.studio.room.role!=='host')return this.studio.message('El anfitrión dirige la visita.');
       this.museum.set(id);return;
     }
-    const s=this.studio,w=s.workshop,task=this.slots.find(row=>row?.id===id);
+    const s=this.studio,w=s.workshop,task=this.slots.find(row=>row?.id===id) || (this.profile?.id==='salud'&&this.profile.activities.find(row=>row.id===id));
     if(!task||this.busy||s.editor.active)return;
     const room=s.room,profile=this.profile;
     this.busy=true;
     try{
+      this.portals?.wing?.close();
+      if(task.tool==='clinical'&&this.portals?.wing){
+        this.portals.wing.open(id);this.portals.wing.place();return;
+      }
       if(task.tool==='health'&&this.portals?.lab){
         const c=s.ctx,lab=this.portals.lab;
         lab.open(id);

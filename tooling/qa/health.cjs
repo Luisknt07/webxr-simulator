@@ -61,7 +61,7 @@ async function run(){
       await ui('#explore-salud');
       await wait('!document.getElementById("module-home").hidden');
       await ui('[data-project=clinical] .project-card');
-      assert.equal(await b.evaluate('document.querySelectorAll("#level-picker [data-level]").length'),4);
+      assert.equal(await b.evaluate('document.querySelectorAll("#level-picker [data-level]").length'),7);
       await ui('#level-picker [data-level=lobby]');
       await wait('window.smartTwinViewer?.getStats().primaryRenders>=8');
       const root='window.smartTwinViewer.context.editorRoots.hall';
@@ -86,7 +86,7 @@ async function run(){
         await delay(600);
       };
       const point=async key=>b.call(id=>{
-        const c=smartTwinViewer.context,m=c.editorRoots.hall.getObjectByName('Mesa de anatomía');
+        const c=smartTwinViewer.context,m=c.editorRoots.hall.getObjectByName('Consola clínica')||c.editorRoots.hall.getObjectByName('Mesa de anatomía');
         const rect=m.userData.controls.find(r=>r.id===id),canvas=m.material.map.image;
         if(!rect)throw Error('No existe '+id+' en '+m.userData.controls.map(r=>r.id));
         const p=m.localToWorld(m.position.clone().set((rect.x+rect.w/2)/canvas.width-.5,.5-(rect.y+rect.h/2)/canvas.height,0)).project(c.camera);
@@ -96,6 +96,97 @@ async function run(){
         return [x,y];
       },key);
       const press=async key=>click(await point(key));
+      const wing=root+'.getObjectByName("Ala clínica")';
+      const console3d=root+'.getObjectByName("Consola clínica")';
+      const enterWing=async id=>{
+        console.log('Entrando',id);
+        await activity(id);
+        await wait(wing+'?.userData.ready');
+        await delay(520);
+        await b.screenshot('salud-'+id+(touch?'-movil':''));
+        if(!touch&&process.argv.includes('--covers')){
+          const data=await b.call(()=>new Promise(resolve=>requestAnimationFrame(()=>{
+            const {renderer,camera,scene,editorRoots}=smartTwinViewer.context;
+            const panel=editorRoots.hall.getObjectByName('Consola clínica');
+            panel.visible=false;renderer.render(scene,camera);panel.visible=true;
+            const canvas=document.createElement('canvas');canvas.width=896;canvas.height=512;
+            const dom=renderer.domElement,w=dom.height*896/512;
+            canvas.getContext('2d').drawImage(dom,(dom.width-w)/2,0,w,dom.height,0,0,896,512);
+            resolve(canvas.toDataURL('image/webp',.93).split(',')[1]);
+          })));
+          require('fs').writeFileSync('data/build/'+id+'.webp',Buffer.from(data,'base64'));
+        }
+      };
+      const exitWing=async()=>{
+        await press('exit');
+        await wait('!'+wing);
+        await delay(630);
+      };
+      await enterWing('cuerpo');
+      const parts=wing+'.getObjectByName("Anatomía integrada").children.flatMap(m=>m.children)';
+      assert.equal(await b.evaluate(parts+'.length'),132);
+      // Catch a loaded but off-stage model. Test the actual projected thorax.
+      assert(await b.call(()=>{
+        const c=smartTwinViewer.context,body=c.editorRoots.hall.getObjectByName('Anatomía integrada');
+        const m=body.getObjectByName('heart');
+        const v=m.localToWorld(m.geometry.boundingBox.getCenter(m.position.clone())).project(c.camera);
+        console.log('Tórax',v.x,v.y,v.z);
+        return Math.abs(v.x)<.25 && Math.abs(v.y)<.78 && Math.abs(v.z)<1;
+      }));
+      await press('index');
+      await press('section:2');await press('nextPage');
+      await press(await b.evaluate(console3d+'.userData.controls.find(r=>r.id.startsWith("find:")).id'));
+      assert.equal(await b.evaluate(parts+'.filter(m=>m.visible).length'),1);
+      await press('reset');
+      await press('layer:1');
+      assert.equal(await b.evaluate(parts+'.filter(m=>m.visible).length'),91);
+      await press('next');await press('isolate');
+      assert.equal(await b.evaluate(parts+'.filter(m=>m.visible).length'),1);
+      await press('reset');await press('in');
+      await exitWing();
+      await enterWing('corazon');
+      assert(await b.call(()=>{
+        const c=smartTwinViewer.context,s=c.raycontrol.states['module-portals'];
+        const m=c.editorRoots.hall.getObjectByName('Consola clínica'),canvas=m.material.map.image;
+        const rect=m.userData.controls.find(r=>r.id==='right');
+        const origin=c.camera.getWorldPosition(m.position.clone());
+        const p=m.localToWorld(m.position.clone().set((rect.x+rect.w/2)/canvas.width-.5,.5-(rect.y+rect.h/2)/canvas.height,0));
+        const ray=new c.raycontrol.raycaster.constructor(origin,p.sub(origin).normalize());
+        const pivot=c.editorRoots.hall.getObjectByName('Ciclo cardíaco').parent;
+        const yaw=pivot.rotation.y;
+        s.onSelectEnd(ray.intersectObject(m)[0]);
+        return pivot.rotation.y!==yaw;
+      }));
+      await press('left');
+      await press('cut');await b.screenshot('salud-corte');
+      await press('next');await press('solo');await press('flow');await b.screenshot('salud-flujo');
+      await press('inside');
+      await wait(console3d+'.userData.controls.some(m=>m.id==="side")');
+      await press('slow');await press('side');await b.screenshot('salud-interior');
+      await press('outer');await press('pause');
+      await exitWing();
+      await enterWing('hospital');
+      assert(await b.call(()=>{
+        const c=smartTwinViewer.context,world=c.collisionWorld;
+        const eye=c.camera.position.clone().set(36,1.652,2.5);
+        const floor=c.editorRoots.hall.getObjectByName('Suelo clínico');
+        const safe=world.moveWalkingCapsule(eye,eye.clone().setZ(-.7),{eyeHeight:1.65});
+        return world.physicalMesh(floor)&&safe.z>1&&safe.z<2&&(!c.teleport?.surfaces||c.teleport.surfaces.includes(floor));
+      }),'La cama debe detener el avance y el suelo debe admitir teletransporte');
+      await press('bed');await press('curtain');await press('monitor');await press('iv');
+      await delay(900);
+      assert(await b.evaluate(wing+'.getObjectByName("Respaldo").rotation.x<.1'));
+      await b.screenshot('salud-cama');
+      await press('vitals');
+      assert(await b.evaluate('smartTwinViewer.context.cameraRig.position.z<.5'));
+      await b.screenshot('salud-monitor');await press('home');
+      await exitWing();
+      await size(390,844,true);
+      await enterWing('corazon');
+      await press('inside');await wait(console3d+'.userData.controls.some(m=>m.id==="side")');
+      await press('outer');await exitWing();
+      await size(1600,825);
+      if(process.argv.includes('--wing'))return;
       const count=async n=>wait(lab+'?.children[1]?.children.length==='+n);
       await activity('atlas');await count(10);
       await b.screenshot('salud-corazon');

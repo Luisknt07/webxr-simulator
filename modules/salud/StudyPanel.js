@@ -129,8 +129,10 @@ export function paintStudy(g,state,slots,compact){
       const credits=state.credits.find(row=>row.id===organ.id);
       label('Fuentes',42,62,W-272,39);
       [credits.title,credits.credit+' · HuBMAP',credits.source,'Geometría optimizada, agrupación y colores didácticos.',
-        'CC BY 4.0 · creativecommons.org/licenses/by/4.0/', 'Seguridad de la cirugía · OMS (2009)','Entrega de turno · AHRQ TeamSTEPPS, SBAR',
-        'Material educativo. Sin uso diagnóstico o asistencial.'].forEach((s,i)=>label(s,40,160+i*80,W-80,28));
+        'CC BY 4.0 · creativecommons.org/licenses/by/4.0/', 'Cuerpo · BodyParts3D © DBCLS y HuBMAP · CC BY 4.0',
+        'Adaptado de github.com/MervinR07/open-anatomy-3d',
+        'Seguridad de la cirugía · OMS (2009)','Entrega de turno · AHRQ TeamSTEPPS, SBAR',
+        'Material educativo. Sin uso diagnóstico o asistencial.'].forEach((s,i)=>label(s,40,148+i*74,W-80,28));
     }else{
       const parts=showMenu==='parts';
       label(parts?'Estructuras':'Órganos',34,57,W-260,36);

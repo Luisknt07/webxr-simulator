@@ -1,5 +1,10 @@
 // Only curated classroom materials are shipped to the browser.
 module.exports=[
+  "body.glb",
+  "body-source.md",
+  "cuerpo.webp",
+  "corazon.webp",
+  "hospital.webp",
   "heart.glb",
   "brain.glb",
   "lung.glb",

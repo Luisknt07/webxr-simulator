@@ -15,7 +15,7 @@ const credits=JSON.parse(bytes('modules/salud/assets/credits.json'));
 test('Salud expone un único proyecto, tres estaciones y la misma anatomía que la función portable',async()=>{
   const projects=moduleLibrary(profile,{});
   assert.deepEqual(projects.map(p=>p.id),['clinical']);
-  assert.deepEqual(projects[0].levels.map(l=>l.id),['lobby',...profile.stations]);
+  assert.deepEqual(projects[0].levels.map(l=>l.id),['lobby',...profile.activities.map(a=>a.id)]);
   for(const l of projects[0].levels.slice(1))assert.ok(published.includes(l.src));
   const {result}=await runSectorExample('salud');
   assert.deepEqual(result.map(o=>o.id),organs.map(o=>o.id));
@@ -87,4 +87,28 @@ for(const organ of organs)test('GLB autónomo, con atribución, escala y grupos 
   }
   assert.equal(triangles,meta.triangles);
   assert.equal(seen.size,organ.parts.length);
+});
+
+test('El cuerpo conserva 132 estructuras registradas de cinco sistemas y licencia redistribuible',()=>{
+  const path='modules/salud/assets/body.glb';
+  const data=bytes(path);
+  assert.equal(data.readUInt32LE(0),0x46546c67);
+  assert.equal(data.readUInt32LE(8),data.length);
+  const doc=JSON.parse(data.toString('utf8',20,20+data.readUInt32LE(12)));
+  assert.ok(published.includes(path)&&published.includes('modules/salud/assets/body-source.md'));
+  assert.match(doc.asset.copyright,/BodyParts3D.*HuBMAP.*CC BY 4.0/);
+  assert.equal(doc.meshes.length,132);
+  assert.equal(doc.buffers.length,1);
+  assert.ok(!doc.buffers[0].uri&&!doc.extensionsRequired);
+  const layers=doc.scenes[0].nodes.map(i=>doc.nodes[i]);
+  assert.deepEqual(layers.map(l=>[l.name,l.children.length]),[
+    ['skeleton',28],['muscles',41],['organs',39],['vessels',22],['nerves',2]
+  ]);
+  const ids=layers.flatMap(l=>l.children.map(i=>doc.nodes[i].mesh));
+  assert.equal(new Set(ids).size,132);
+  const positions=doc.meshes.map(m=>doc.accessors[m.primitives[0].attributes.POSITION]);
+  const height=Math.max(...positions.map(p=>p.max[1]))-Math.min(...positions.map(p=>p.min[1]));
+  assert.ok(height>1.5&&height<1.9);
+  const triangles=doc.meshes.reduce((sum,m)=>sum+doc.accessors[m.primitives[0].indices].count/3,0);
+  assert.ok(triangles>300000&&triangles<400000);
 });
