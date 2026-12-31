@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import spatial from '../render-three/src/SpatialPanel.cjs';
+import {eastExtension} from './LobbyLayout.js';
 import {texture,timber,type} from './LobbySigns.js';
 
 // The native blue doors remain unobstructed. These points sit on the
@@ -194,7 +195,7 @@ export function lobbyGallery(root,profile,publicView,bind,showRear,meet){
     if(item.tool==='surface' && item.id==='angel')src=publicView?'covers/artes.png':'projects/smarttwin/previews/original-photogrammetry.png';
     if(item.tool==='warehouse')src='projects/smarttwin/previews/vr-robot-dispatch.png';
     if(!src)return;
-    const label=number(item,i);
+    const label=number(item,profile.stations?.includes(item.id)?profile.stations.indexOf(item.id):i);
     bind(photograph(root,item,src,label,profile.accent,w,h,pose,description),item.id);
     return true;
   }
@@ -226,13 +227,13 @@ export function lobbyGallery(root,profile,publicView,bind,showRear,meet){
       }
     }else if(meet)bind(gathering(root,profile),'meet');
   }
-  const side=gallery?.side||[];
+  const side=gallery?.side||[],dx=profile.museum?0:eastExtension;
   if(side.length && gallery.sideTitle){
-    galleryFloor(root,'Pavimento · arte',profile.accent,10.24,1.84,7.18,-1.71,-Math.PI/2);
+    galleryFloor(root,'Pavimento · arte',profile.accent,10.24,1.84,dx+7.18,-1.71,-Math.PI/2);
     const lettering=texture(1024,152,g=>heading(g,gallery.sideTitle,1024,77,74));
-    const title=mount(root,'Título de galería',lettering,4.7,.70,[8.065,3.66,-1.71,-Math.PI/2]);
+    const title=mount(root,'Título de galería',lettering,4.7,.70,[dx+8.065,3.66,-1.71,-Math.PI/2]);
     title.material.transparent=true;
   }
-  galleryRows(side,9.42,(u,y)=>[8.04,y,-1.71+u,-Math.PI/2]);
+  galleryRows(side,9.42,(u,y)=>[dx+8.04,y,-1.71+u,-Math.PI/2]);
   return (item,i)=>photo(item,i,1.12,1.58,beside[i],item.guide||profile.guide[item.id]||item.detail);
 }

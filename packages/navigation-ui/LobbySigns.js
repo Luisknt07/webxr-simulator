@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import spatial from '../render-three/src/SpatialPanel.cjs';
+import {eastExtension} from './LobbyLayout.js';
 import {interior} from './LobbyInterior.js';
 
 // All maps except the catalogue photos belong to this visit.
@@ -86,6 +87,24 @@ function signature(profile,inset){
   });
 }
 
+// Felt panels, narrow oak returns and reflected light over the working surfaces.
+function acoustic(g,w,h){
+  const bg=g.createLinearGradient(0,0,0,h);
+  for(const [k,c] of [[0,'#718083'],[.12,'#37464e'],[.6,'#24313a'],[1,'#111c24']])bg.addColorStop(k,c);
+  g.fillStyle=bg;g.fillRect(0,0,w,h);
+  for(let y=0;y<h+160;y+=160)for(let x=-80;x<w+160;x+=160){
+    g.save();g.translate(x,y);g.rotate((x+y)%320===80?0:Math.PI);
+    g.fillStyle='#07121d26';g.fill(new Path2D('M-80 -80L80 -80L-80 80Z'));
+    g.lineWidth=1.3;g.strokeStyle='#d8ecfa14';g.strokeRect(-80,-80,160,160);g.restore();
+  }
+  for(const x of [0,w-31]){
+    g.save();g.translate(x,0);timber(g,31,h,10);g.restore();
+    g.fillStyle='#ffe8bc';g.fillRect(x?x-5:33,28,3,h-62);
+  }
+  g.fillStyle='#141d24';g.fillRect(0,h-36,w,36);
+  g.fillStyle='#fad6a0';g.fillRect(0,h-38,w,2);
+}
+
 // The two walls meet at the same height. The workshop owns the actual
 // display, board, measuring tools and controls in front of these fittings.
 function studioWalls(surface,layout,accent){
@@ -96,7 +115,7 @@ function studioWalls(surface,layout,accent){
   };
   const pixels=Math.round(layout.span*1024/4.28);
   const video=texture(pixels,1024,g=>{
-    timber(g,pixels,1024,24);
+    acoustic(g,pixels,1024);
     const x=pixels/2,y=1024-web.position[1]*1024/4.28;
     const w=web.width*pixels/layout.span,h=web.width*9/16*1024/4.28;
     g.save();g.shadowColor='#110d09';g.shadowBlur=40;g.shadowOffsetY=14;
@@ -106,13 +125,46 @@ function studioWalls(surface,layout,accent){
     spatial.round(g,x-w/2-13,y-h/2-13,w+26,h+26,35,'#0d1925');
     g.save();g.translate(x,Math.round((y-h/2)/2));
     const scale=Math.min(1,pixels/788);g.scale(scale,scale);
-    title(g,36,0,'Sala de vídeo',570,78);
-    g.fillStyle=accent;g.fill(new Path2D('M-304 -34V38L-247 2Z'));
+    title(g,36,0,'Sala de vídeo',530,61);
+    g.fillStyle=accent;g.fill(new Path2D('M-222 -24V24L-182 0Z'));
     g.restore();
     g.fillStyle='#1b232c';g.fillRect(0,989,pixels,35);
     g.fillStyle='#ffdfaf';g.fillRect(0,985,pixels,4);
   });
   surface('Marco · sala de vídeo',video,layout.span,4.28,web.position[0],2.14,-7.082);
+  if(board.bench){
+    const wall=texture(1100,1024,g=>{
+      acoustic(g,1100,1024);
+      title(g,550,107,'Pizarra',790,64);
+      spatial.round(g,127,285,846,677,27,'#12212d');
+      g.fillStyle=accent;g.fillRect(449,163,202,4);
+    });
+    surface('Taller · pizarra',wall,4.60,4.28,-4.075,2.14,-4.88,Math.PI/2);
+    const [x]=board.bench.position;
+    // One metre at world scale. The worktop has the same calibration.
+    const rule=texture(1152,1408,g=>{
+      acoustic(g,1152,1408);
+      title(g,576,174,'Medición',848,90);
+      title(g,576,258,'Compara las piezas con el metro',910,42);
+      g.save();g.translate(576,521);
+      g.strokeStyle='#c6e9ef';g.lineWidth=5;g.lineJoin='round';
+      g.stroke(new Path2D('M-214 -52H46L214 -141H-46ZM-214 -52V100H46L214 11V-141M46 100V-52'));
+      g.strokeStyle=accent;
+      g.stroke(new Path2D('M-214 130V178M46 130V178M-214 154H46M-190 142L-214 154L-190 166M22 142L46 154L22 166'));
+      g.restore();
+      g.fillStyle=accent;g.fillRect(384,761,384,5);
+      g.textAlign='center';
+      for(let j=0;j<=20;j++){
+        const x=384+j*19.2;
+        g.fillStyle=accent;g.fillRect(x-1.5,764,3,j%5?20:38);
+        if(j%5===0)type(g,String(j*5),x,835,31,84);
+      }
+      type(g,'cm',839,835,30,52,accent);
+    });
+    surface('Taller · medición',rule,3,11/3,x,11/6,3.78,Math.PI);
+    return;
+  }
+  // The dedicated museum reception retains the original compact layout.
   const wall=texture(1100,1024,g=>{
     timber(g,1100,1024,24);
     const bx=(7.18+board.position[2])*1100/4.60;
@@ -187,16 +239,16 @@ export function dressHall(root,profile,assets,face,mounts,publicView,model){
   }),2.65,.433,-4.90,2.99,-.85,west,.062);
   if(profile.id!=='artes'){
     // A single, continuous backlit photo instead of a row of instructional posters.
-    surface('Revestimiento de la galería',texture(1536,640,g=>timber(g,1536,640,16)),10.24,4.12,8.10,2.06,-1.71,-west);
+    surface('Revestimiento de la galería',texture(1536,640,g=>timber(g,1536,640,16)),10.24,4.12,eastExtension+8.10,2.06,-1.71,-west);
   }
   if(profile.id!=='artes' && !profile.gallery?.side.length){
     surface('Marco de luz',texture(512,192,g=>{
       g.fillStyle='#302a25';g.fillRect(0,0,512,192);
       g.fillStyle='#ffe4b8';g.fillRect(2,2,508,188);
-    }),9.51,3.18,8.065,1.94,-1.71,-west);
+    }),9.51,3.18,eastExtension+8.065,1.94,-1.71,-west);
     const tourism=profile.id==='turismo' && !profile.mural;
-    const view=tourism?surface('',assets.pano5small,9.37,3.05,8.045,1.94,-1.71,-west)
-      : print(9.37,3.05,8.045,1.94,-1.71,-west);
+    const view=tourism?surface('',assets.pano5small,9.37,3.05,eastExtension+8.045,1.94,-1.71,-west)
+      : print(9.37,3.05,eastExtension+8.045,1.94,-1.71,-west);
     view.name='Ventana · '+profile.heading;
     if(tourism){
       view.userData.sharedTexture=true;
@@ -205,9 +257,42 @@ export function dressHall(root,profile,assets,face,mounts,publicView,model){
     }
     for(const z of [-3.28,-.14]){
       const seam=new THREE.Mesh(new THREE.BoxBufferGeometry(.075,3.11,.046),new THREE.MeshBasicMaterial({color:0x191e25}));
-      seam.position.set(8.024,1.94,z);root.add(seam);
+      seam.position.set(eastExtension+8.024,1.94,z);root.add(seam);
     }
   }
+  // Panoramic glazing on the new façade. The hall already owns this
+  // landscape. Crop a rectilinear portion without mutating the tour texture.
+  function windowView(x,z,yaw,w,h,asset){
+    if(!asset)return;
+    const pane=surface('Mirador',asset,w,h,x,h/2+.19,z,yaw);
+    pane.userData.sharedTexture=true;
+    const uv=pane.geometry.attributes.uv;
+    for(let i=0;i<uv.count;i++)uv.setXY(i,.5+(uv.getX(i)-.5)*.42,.5-(uv.getY(i)-.5)*.84*h/w);
+    const trim=new THREE.MeshBasicMaterial({color:0x202b32});
+    for(const u of [-.5,-.26,.26,.5]){
+      const post=new THREE.Mesh(new THREE.BoxBufferGeometry(Math.abs(u)===.5?.107:.038,h+.01,.087),trim);
+      post.rotation.y=yaw;post.position.copy(pane.position);post.translateX(w*u);
+      root.add(post);
+    }
+  }
+  windowView(9.8,-7.075,0,3.96,3.92,assets.pano3small);
+  if(model.rearDoor){
+    // Surround the native blue doorway, leaving its entire opening and hit
+    // surface uncovered. The companion print remains a separate control.
+    const header=texture(1080,286,g=>{
+      acoustic(g,1080,286);
+      g.textAlign='center';
+      type(g,model.rearDoor.title,540,127,88,948,'#fff5df',650);
+      g.fillStyle=accent;g.fillRect(442,215,196,5);
+    });
+    surface('Dintel · '+model.rearDoor.title,header,4.42,1.17,4.45,3.68,6.625,Math.PI);
+    const post=texture(512,960,g=>timber(g,512,960,19));
+    for(const [x,w] of [[2.90,1.32],[5.92,1.48]]){
+      surface('Jamba · '+model.rearDoor.title,post,w,3.10,x,1.55,6.677,Math.PI);
+    }
+  }
+  if(!model.westDoor)windowView(-5.52,3.85,west,4.78,2.35,assets.pano5small);
+  stoneFloor(surface);
   interior(root,profile,face,mounts,model);
   return meet;
 }
@@ -224,7 +309,7 @@ export function sealRecess(root,index,veneer,gallery,row){
       g.fillStyle='#ffdca3';g.fillRect(0,728,1536,4);
     });
     const wall=new THREE.Mesh(new THREE.BoxBufferGeometry(5.16,2.71,.14),new THREE.MeshBasicMaterial({map,toneMapped:false}));
-    wall.position.set(-5.65,1.355,row[1].z);wall.rotation.y=Math.PI/2;
+    wall.position.set(-5.65,1.355,3.84);wall.rotation.y=Math.PI/2;
     wall.name='Revestimiento de pared';
     root.add(wall);
     return veneer;
@@ -273,13 +358,14 @@ export function jamb(root,index,title,accent,hasPhoto){
   return badge;
 }
 
-export function caption(title,index,accent){
+export function caption(title,index,accent,info){
   return texture(640,148,g=>{
     spatial.paint(g,640,148,{radius:32,fill:'#15222f',stroke:'#b3bdc9'});
     type(g,String(index+1).padStart(2,'0'),21,71,54,73,accent);
     type(g,title,110,70,62,401);
     spatial.round(g,534,31,84,84,42,accent);
-    type(g,'→',545,67,67,61,'#102532',700);
+    if(info){g.textAlign='center';type(g,'i',576,72,64,61,'#102532',700);}
+    else type(g,'→',545,67,67,61,'#102532',700);
   });
 }
 
@@ -301,4 +387,29 @@ export function portalSkin(ctx,profile,index){
       g.restore();
     }
   });
+}
+
+function stoneFloor(surface){
+  // A single translucent stone finish preserves the daylight baked into
+  // the native floor. The original floor remains the walking surface.
+  const depth=13.91,width=13.97+eastExtension;
+  const h=1024,w=Math.round(h*width/depth);
+  const finish=texture(w,h,g=>{
+    const pitch=h*1.32/depth;
+    for(let i=0;i<w/pitch;i++)for(let j=0;j<h/pitch;j++){
+      g.fillStyle=['#d2c4af24','#afa79f22','#d4cabb25'][(i+2*j)%3];
+      g.fillRect(i*pitch,j*pitch,pitch,pitch);
+      g.strokeStyle='#222c391d';g.lineWidth=1;
+      g.strokeRect(i*pitch,j*pitch,pitch,pitch);
+    }
+    const shade=g.createLinearGradient(0,0,0,h);
+    for(const [k,c] of [[0,'#101523c9'],[.08,'#131a2800'],[.29,'#15192700'],[.42,'#15213734'],[.54,'#19213422'],[.65,'#141d2600'],[.94,'#0e162200'],[1,'#1221318c']])shade.addColorStop(k,c);
+    g.fillStyle=shade;g.fillRect(0,0,w,h);
+    g.clearRect(0,0,1.56*h/depth,3.14*h/depth);
+    g.clearRect(w-5.2*h/depth,h-2.83*h/depth,w,h);
+  });
+  const floor=surface('Pavimento · piedra',finish,width,depth,1.31+eastExtension/2,.004,-.25);
+  floor.rotation.x=-Math.PI/2;
+  floor.material.transparent=true;floor.material.depthWrite=false;
+  floor.renderOrder=-2;
 }

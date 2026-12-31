@@ -5,8 +5,8 @@ import * as THREE from 'three';
 import bindDesktopPanelPointer from '../render-three/src/DesktopPanelPointer.cjs';
 import {caption,dressHall,dressStudio,jamb,portalSkin,sealRecess} from './LobbySigns.js';
 import {lobbyGallery,rearWall} from './LobbyGallery.js';
-import {removeOriginalStands} from './LobbyBodies.js';
-import {exhibitRow,studioWall} from './LobbyLayout.js';
+import {adaptHall} from './LobbyBodies.js';
+import {exhibitMounts,studioWall,eastExtension,routeDoors} from './LobbyLayout.js';
 import {lobbyMeeting} from './LobbyMeeting.js';
 import {lobbyConsole} from './LobbyConsole.js';
 import spatial from '../render-three/src/SpatialPanel.cjs';
@@ -25,7 +25,7 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false,placeStatio
   hall.add(root);
   const planes=[],labels=[],restore=[],owned=[],suspended=new Set();
   const name='module-portals',keys=new Map();
-  let profile=null,enabled=false,guide,sign,hints,meeting,exhibits;
+  let profile=null,enabled=false,guide,sign,hints,meeting,exhibits,benchBody;
   function bind(mesh,id){
     planes.push(mesh);keys.set(mesh,id);
   }
@@ -38,7 +38,7 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false,placeStatio
     const {x,z,radius,yaw}=mount;
     const index=profile.gallery?profile.gallery.order.indexOf(item.id):i;
     const label=new THREE.Mesh(spatial.geometry(.775,.179,.038),
-      spatial.material(caption(item.title,index,profile.accent),{depthWrite:true,alphaTest:.1}));
+      spatial.material(caption(item.title,index,profile.accent,item.id.startsWith('sample-')),{depthWrite:true,alphaTest:.1}));
     label.userData.mount={x,z,yaw,r:radius+.06};
     label.name='Destino · '+item.title;
     root.add(label);labels.push(label);bind(label,item.id);
@@ -54,6 +54,7 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false,placeStatio
     const id=action(hit);
     if(!active()||!id)return;
     if(id.startsWith('page-'))guide.select(id);
+    else if(id.startsWith('sample-'))hints?.inspect(id);
     else if(id==='watch')meeting.turn(false);
     else if(id==='sit')meeting.sit();
     else if(id.startsWith('seat-'))meeting.sit(Number(id.slice(5)));
@@ -78,7 +79,7 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false,placeStatio
     hints?.dispose();hints=null;
     if(meeting){meeting.dispose();meeting=null;delete ctx.lobbyMeeting;}
     for(const undo of restore.splice(0).reverse())undo();
-    planes.length=labels.length=0;keys.clear();guide=sign=exhibits=null;
+    planes.length=labels.length=0;keys.clear();guide=sign=exhibits=benchBody=null;
     const maps=new Set(owned.splice(0));
     for(const child of [...root.children]){
       root.remove(child);child.geometry.dispose();
@@ -91,6 +92,7 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false,placeStatio
   function set(source,slots,empty=false,extra=[]){
     clear();
     const layout=source&&!empty?portalLayout(slots,extra):null;
+    if(layout)routeDoors(layout,source);
     const wall=layout&&(!source.museum||source.reception)?studioWall(layout.doors[0],source.museum):null;
     placeStations?.(wall);
     const next=wall?{...source,studioWall:wall}:source;
@@ -116,26 +118,37 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false,placeStatio
       }
       return;
     }
-    const mounts=exhibitRow(layout.doors,layout.bubbles);
+    const mounts=exhibitMounts(layout.doors,layout.bubbles,next.gallery?.wideRear);
+    const sampleTitle=i=>next.exhibits?.[i]?.[0];
     const targets=next.models||slots.map((slot,i)=>!layout.bubbles[i] &&
-      (layout.doors[i]===slot || ['board','measure','web'].includes(slot?.tool)) ? slot : undefined);
-    const model={targets,bind(mesh,i){
-      const item=targets[i];
-      mesh.name='Maqueta · '+item.title;
-      mesh.userData.exhibitId=item.id;
-      bind(mesh,item.id);addLabel(item,i,mounts[i]);
+      (layout.doors.includes(slot) || ['board','measure','web'].includes(slot?.tool)) ? slot : undefined);
+    const model={targets,westDoor:layout.doors[1],rearDoor:layout.doors[2],hasSample:i=>!!sampleTitle(i),bind(mesh,i){
+      const link=targets[i],title=sampleTitle(i)||link.title;
+      // A teaching model opens its own notes. Only a miniature of a real
+      // destination (e.g. Abu Simbel) is itself a travel shortcut.
+      const id=sampleTitle(i)?'sample-'+i:link.id;
+      mesh.name='Maqueta · '+title;
+      mesh.userData.exhibitId=id;
+      bind(mesh,id);addLabel({title,id},i,mounts[i]);
     }};
     const defaults=slots.every((item,i)=>item?.id===next.stations[i]);
     const welcome=defaults?next.welcome:'Consulta el atril para conocer las actividades disponibles. Acércate a cada estación para leer su explicación.';
     if(next.museum && wall)dressStudio(root,next);
     if(!next.museum){
-      if(!next.models||targets.some(Boolean)){
-        const {x,z,yaw}=mounts[1];
-        exhibits={id:'exhibits',position:[x,1.32,z],yaw};
+      exhibits=mounts.flatMap(({x,z,yaw,bubble},i)=>{
+        const title=bubble?layout.bubbles[i].title:sampleTitle(i)||targets[i]?.title;
+        return title?[{id:'exhibit-'+i,title,position:[x,1.32,z],yaw,distance:1.97}]:[];
+      });
+      const art=objects.find(obj=>obj.name==='paintings');
+      if(art&&next.id==='artes'){
+        const before=art.position.clone();
+        art.position.x+=eastExtension;
+        restore.push(()=>art.position.copy(before));
       }
       guide=lobbyConsole(root,next,slots);
       sign=dressHall(root,next,ctx.assets,guide.face,mounts,publicView,model);
-      restore.push(removeOriginalStands(hall));
+      benchBody=root.children.find(m=>m.userData.lobbyBench);
+      restore.push(adaptHall(hall));
       ctx.collisionWorld?.invalidate();
       const center=root.children.filter(m=>m.userData.lobbyCenter);
       meeting=ctx.lobbyMeeting=lobbyMeeting(ctx,root,bind,meet,next.accent,detach,clear=>{
@@ -226,6 +239,13 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false,placeStatio
     }
     syncState(name,enabled);
     meeting?.tick(inHall);
+    if(benchBody&&inHall){
+      const w=ctx.workshop||ctx.studio?.workshop;
+      const bench=w?.view?.nodes.get('surface:board:custom-museum-board')?.bench;
+      const present=!!(bench?.root.visible && bench.root.parent.visible &&
+        bench.root.userData.inLobbyBay);
+      if(benchBody.visible!==present){benchBody.visible=present;ctx.collisionWorld?.invalidate();}
+    }
     hints?.update(!meeting?.seat && visible && inHall && !ctx.watchingMonitor && !ctx.voicePanelOpen && !ctx.drivingVehicle);
     if(!profile||!sign)return;
     for(const ball of balls)if(ball)ball.visible=enabled && !meeting?.expanded && keys.has(ball);

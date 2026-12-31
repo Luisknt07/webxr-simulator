@@ -71,11 +71,11 @@ Acércate al atril o selecciona **Guía de estaciones** en el menú del módulo 
 | [Alimentos](https://luisknt07.github.io/webxr-simulator/#demostracion/alimentos) | Proceso | Envases | Lotes |
 | [Educación](https://luisknt07.github.io/webxr-simulator/#demostracion/educacion) | Aula | Laboratorio | Exposición |
 
-Para localizar las tres muestras, abre el menú del proyecto y selecciona **Ver expositores**. La cámara encuadra la fila junto a la pared, también desde el menú del visor de realidad virtual. La fila cambia de lado cuando una puerta ocupa ese espacio. Pulsa una maqueta o una esfera para abrir su actividad y usa **+** para consultar la ficha.
+En el menú del proyecto, elige **Ver** junto al nombre de una muestra para situarte frente a ella. Los mismos accesos están disponibles en el visor. Pulsa una maqueta con la marca **i** para consultar su ficha y elegir la acción. Las esferas y las miniaturas de Egipto con flecha abren directamente la visita.
 
-Frente a la entrada está la **Sala de vídeo**. La pantalla aprovecha el ancho libre junto a la puerta. A la izquierda, la pared del taller reúne **Pizarra** y **Medición**. Desde la pizarra puedes elegir **Diapositivas**, **Web** o **Compartir**. El monitor de la mesa de trabajo permite proyectar una pantalla al grupo.
+La **Sala de vídeo** está frente a la entrada. La **Pizarra** ocupa la pared izquierda, junto al área de trabajo en grupo. Desde ella puedes elegir **Diapositivas**, **Web** o **Compartir**. Para usar el metro, cruza hacia la galería de la derecha y busca el banco de **Medición** en la pared corta, frente al ventanal.
 
-En Industria, pulsa la maqueta de carga para entrar en la bodega o usa el portal junto al monitor. En Artes puedes estudiar los cuadros con la lupa y practicar en el muro de aerosol. En Turismo, gira hacia la pared trasera para entrar en los recorridos de Edificio, Kirkland y Atelier. Cuando el lobby carece de mural y de visitas adicionales, esa pared ofrece un acceso a **Sala grupal**.
+En Industria, gira hacia la pared trasera para encontrar el portal de **Bodega Industrial** junto a la carga paletizada. La estantería de carga está junto al ventanal de la galería y el transportador de rodillos está cerca del atril. La ficha de la carga también permite entrar en la bodega. En Artes puedes estudiar los cuadros con la lupa y practicar en el muro de aerosol. En Turismo, gira hacia la pared trasera para entrar en los recorridos de Edificio, Kirkland y Atelier. Cuando el lobby carece de mural y de visitas adicionales, esa pared ofrece un acceso a **Sala grupal**.
 
 ### Galerías de Turismo
 

@@ -44,7 +44,7 @@ async function run(){
        reception:h.getObjectByName('Guía · '+s.meeting.profile.heading)?.userData.lobbyPage};
    });
    assert.deepEqual(info.screens,[['surface:browser:custom-museum-web','youtube'],['surface:browser:custom-museum-presentation','presentation']]);
-   assert.deepEqual(info.widths,museum?[203,264]:[418,264]);
+   assert.deepEqual(info.widths,museum?[203,264]:[418,306]);
    assert.equal(info.module,moduleId);assert.equal(info.saved,moduleId);
    if(museum){
      assert.equal(info.name,'Museo Virtual');

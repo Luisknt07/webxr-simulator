@@ -137,7 +137,7 @@ export function mountHallModules(browser,options){
       }).dataset.projects=profile.id;
       if(!empty&&!museum){
         button(menu,'Guía de estaciones',guide).dataset.guide='reception';
-        if(portals.exhibits)button(menu,'Ver expositores',showExhibits).dataset.guide='exhibits';
+        for(const [id,title,show] of exhibitLinks())button(menu,title,show).dataset.guide=id;
         button(menu,'Mesa de trabajo',table).dataset.guide='table';
       }
       const tool=profile.id==='turismo'?'scanner':profile.id==='industria'?'game':null;
@@ -279,18 +279,13 @@ export function mountHallModules(browser,options){
       ctx.lobbyMeeting?.sit();
     });
   }
-  function showExhibits(){
-    return run(async()=>{
+  function exhibitLinks(){
+    return (portals.exhibits||[]).map(mount=>[mount.id,'Ver · '+mount.title,()=>run(async()=>{
       if(!portals.exhibits)return;
       if(ctx.lobbyMeeting?.seat)ctx.lobbyMeeting.leave();
       reset();
-      // Fit the whole row in portrait as well as landscape. XR visitors
-      // start within pointing distance and can turn their heads to explore.
-      const {fov,aspect}=ctx.camera;
-      const fit=2/(Math.tan(fov*Math.PI/360)*aspect);
-      const distance=ctx.vrMode?2.5:Math.min(6.6,Math.max(2.55,fit+.55));
-      await go(0,{...portals.exhibits,distance});
-    });
+      await go(0,mount);
+    })]);
   }
   function guide(){
     return run(async()=>{
@@ -329,6 +324,7 @@ export function mountHallModules(browser,options){
     select,visit,update,
     label(mesh){
       const id=portals.destination(mesh);
+      if(id?.startsWith('sample-'))return 'Ver ficha · '+profile.exhibits[Number(id.slice(7))][0];
       if(id==='guide')return 'Guía de estaciones';
       if(id==='sit'||id?.startsWith('seat-'))return ctx.lobbyMeeting?.team?'Ver pantalla':'Sentarme a la mesa';
       return id==='meet'?'Sala grupal':entries().find(row=>row.id===id)?.title||'Entrar';
@@ -339,7 +335,7 @@ export function mountHallModules(browser,options){
       if(ctx.lobbyMeeting?.seat)return [['table','Levantarme',table],['meet','Sala grupal',options.openRooms]];
       if(profile && (ctx.room||activity||ctx.workshopToolActive))return [['lobby','Volver a '+profile.title,()=>select(profile.id)]];
       return [...(profile&&!empty?[['reception','Guía de estaciones',guide],
-        ...(portals.exhibits?[['exhibits','Ver expositores',showExhibits]]:[]),['table','Mesa de trabajo',table]]:[]),
+        ...exhibitLinks(),['table','Mesa de trabajo',table]]:[]),
         ...entries().filter(item=>!item.screenOnly).map(item=>['activity-'+item.id,item.title,()=>visit(item.id)]),
         ...profiles().filter(p=>p!==profile).map(p=>['module-'+p.id,p.name,()=>select(p.id)]),
         ...(!local && profile && profiles().some(row=>row.id==='turismo')?[['module-hall','Sala principal',()=>select()]]:[])];

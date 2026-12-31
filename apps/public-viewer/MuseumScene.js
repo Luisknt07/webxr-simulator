@@ -410,6 +410,7 @@ function mountMuseumTools(browser, stations, options) {
     // Keep focus, the shared workshop and the rendered surface on the same
     // mount. Restore the original pose when switching projects in this scene.
     placeStations(layout) {
+      workshop.lobbyBench=layout?.board.bench;
       let changed=false;
       mounts.forEach(({station,position,width},i)=>{
         const mount=layout?.[station.id];

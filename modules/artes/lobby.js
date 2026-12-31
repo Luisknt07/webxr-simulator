@@ -4,7 +4,7 @@ export default {
   accent:'#ffab85', heading:'Artes', subtitle:'Dibujo, escultura y pintura por capas',
   exhibits: [
     ["Forma y espacio","Rodea la pieza. Dibuja primero los espacios vacíos y después el contorno."],
-    ["Volumen y luz","Observa la curva de la escultura desde varios ángulos. Busca la zona de luz y la sombra más profunda."],
+    ["Escultura abstracta","Observa la curva de la escultura desde varios ángulos. Busca la zona de luz y la sombra más profunda."],
     ["Color y contraste","Compara el primer plano y el fondo. Prueba a reducir el contraste de las formas lejanas."]
   ],
   stations:['retrato','angel','paisaje'],

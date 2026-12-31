@@ -89,13 +89,14 @@ export function createBench(view,node,tape,planes){
   return {root,targets,tape,pad,lip,take,back};
 }
 
-export function placeBench(bench,position,rotation,scale,side){
+export function placeBench(bench,position,rotation,scale,side,mount){
   const normal=new V(0,0,1).applyQuaternion(rotation);
-  const yaw=Math.atan2(normal.x,normal.z);
+  const yaw=mount?.yaw??Math.atan2(normal.x,normal.z);
   const q=new THREE.Quaternion().setFromAxisAngle(new V(0,1,0),yaw);
-  const floor=new V(side*(1.2*Math.abs(scale.x)+.68),0,.53).applyQuaternion(q).add(position);
+  const floor=mount?new V().fromArray(mount.position):new V(side*(1.2*Math.abs(scale.x)+.68),0,.53).applyQuaternion(q).add(position);
   floor.y=0;
   const root=bench.root;
+  root.userData.inLobbyBay=!!mount;
   // Keep the samples calibrated even if the owner is rescaled in the editor.
   root.matrixAutoUpdate=false;
   root.matrix.compose(floor,q,new V(1,1,1)).premultiply(new THREE.Matrix4().getInverse(

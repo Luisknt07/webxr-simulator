@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {exhibitRow,studioWall} from '../../packages/navigation-ui/LobbyLayout.js';
+import {exhibitMounts,studioWall,routeDoors,lab} from '../../packages/navigation-ui/LobbyLayout.js';
 import {runSectorExample} from '../../apps/sector-demo/index.mjs';
 import {sectorModules} from '../../modules/catalog.js';
 import {stationSlots,destinations,lobbies,lobbyFor,hallId} from '../../modules/lobbies.js';
@@ -138,33 +138,75 @@ test('physical doors and plinths keep their destinations across feature changes'
   }
 });
 
-test('all eight doorway combinations reserve the aisle and a single wall for the three exhibits',()=>{
+test('la circulación queda libre y cada pieza tiene su propia vista en las ocho combinaciones de puertas',()=>{
   for(let mask=0;mask<8;mask++){
-    const doors=[1,2,4].map(bit=>Boolean(mask&bit));
-    const row=exhibitRow(doors,[true,false,true]);
+    const doors=[1,2,4].map(bit=>mask&bit?{id:String(bit)}:undefined);
+    const layout={doors:doors.slice()};
+    routeDoors(layout,{});
+    assert.deepEqual(layout.doors.filter(Boolean).sort((a,b)=>a.id-b.id),doors.filter(Boolean));
+    if(mask!==7)assert.equal(layout.doors[0],undefined);
+    const row=exhibitMounts(layout.doors,[true,false,true]);
     assert.deepEqual(row.map(m=>m.bubble),[true,false,true]);
-    const wall=row[0].x;
-    assert.equal(wall<0,!doors[1]);
-    if(doors[1]&&doors[2])assert(wall>7);
     for(const [i,m] of row.entries()){
-      assert.equal(m.x,wall);
-      assert(Math.sign(Math.sin(m.yaw))===-Math.sign(wall));
-      assert(Math.abs(wall)-m.radius>4.2);
-      if(i)assert(Math.abs(m.z-row[i-1].z)>m.radius+row[i-1].radius+.08);
-      if(wall<0)assert(m.z-m.radius>2 && m.z+m.radius<5.6);
-      if(wall>0&&wall<7)assert(m.z-m.radius>3.9 && m.z+m.radius<6.64);
+      assert(Math.abs(m.x)>4.5 || m.z>5.6);
+      const x=m.x+1.97*Math.sin(m.yaw),z=m.z+1.97*Math.cos(m.yaw);
+      assert(x>-5 && x<11.5 && z>-6.8 && z<6.3);
+      assert(Math.hypot(m.x-lab.position[0],m.z-lab.position[2])>1.5);
+      for(const other of row.slice(i+1))assert(Math.hypot(m.x-other.x,m.z-other.z)>5);
     }
   }
+  const egypt=exhibitMounts([],[],true);
+  assert(egypt.every(m=>m.z<4));
 });
 
-test('the cinema fits beside the active portal and the board keeps its calibrated bench',()=>{
+test('la bodega usa el acceso posterior y se respetan las salas con museo o galería',()=>{
+  const cargo={tool:'warehouse'},layout={doors:[cargo,undefined,undefined]};
+  routeDoors(layout,{museum:true});
+  assert.equal(layout.doors[0],cargo);
+  routeDoors(layout,{gallery:{wideRear:true}});
+  assert.equal(layout.doors[1],cargo);
+  layout.doors=[cargo,undefined,undefined];
+  routeDoors(layout,{});
+  assert.equal(layout.doors[2],cargo);
+});
+
+test('el vídeo y la pizarra tienen paños independientes del laboratorio a escala',()=>{
   for(const door of [false,true])for(const museum of [false,true]){
     const {web,span,identity,board}=studioWall(door,museum);
     const [x,y]=web.position;
     assert(web.width+.35<span && y-web.width*9/32>.7);
     assert(Math.abs(x+span/2-identity.x+identity.width/2)<1e-6);
     if(door)assert(x-span/2>=-1.05);
-    assert.deepEqual(board.position,[-3.995,1.65,-5.62]);
-    assert.equal(board.width,2.64);
+    assert.equal(board.width,museum?2.64:3.06);
+    if(museum)assert.equal(board.bench,undefined);
+    else assert(board.bench.position[0]-board.position[0]>12);
+  }
+});
+
+test('la ampliación respeta el margen de teletransporte, la escala del GLB y el regreso a Hello',async()=>{
+  const {adaptHall}=await import('../../packages/navigation-ui/LobbyBodies.js');
+  const T=await import('three');
+  const root=new T.Group();
+  function edge(name,x,scale){
+    const shape=new T.BufferGeometry();
+    shape.setAttribute('position',new T.Float32BufferAttribute([6/scale,0,0,x/scale,0,0,x/scale,0,3],3));
+    shape.setIndex([0,1,2]);
+    const mesh=new T.Mesh(shape,new T.MeshBasicMaterial());
+    mesh.name=name;mesh.scale.x=scale;root.add(mesh);
+    return {mesh,shape};
+  }
+  const wall=edge('hall',8.30,1),floor=edge('teleport',7.68,.1);
+  for(let pass=0;pass<2;pass++){
+    const restore=adaptHall(root);
+    for(const {mesh,shape} of [wall,floor]){
+      const target=mesh.geometry.attributes.position;
+      assert.notEqual(mesh.geometry,shape);
+      assert.equal(target.getX(0)*mesh.scale.x,6);
+      const dx=(target.getX(1)-shape.attributes.position.getX(1))*mesh.scale.x;
+      assert(Math.abs(dx-3.6)<.00001);
+    }
+    restore();
+    assert.equal(wall.mesh.geometry,wall.shape);
+    assert.equal(floor.mesh.geometry,floor.shape);
   }
 });

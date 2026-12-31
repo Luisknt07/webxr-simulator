@@ -7,9 +7,9 @@ export default {
   "heading": "Educación",
   "subtitle": "Aprendizaje y evaluación en equipo",
   exhibits: [
-    ["Pregunta inicial","Formula una pregunta sobre lo que ves. Dibuja en la pizarra cómo comprobarías tu idea."],
-    ["Estimación","Calcula la altura de la pila de libros y comprueba tu estimación con el metro."],
-    ["Conclusiones","Elige un resultado y explica a tu grupo qué observación lo respalda."]
+    ["Libro abierto","Formula una pregunta sobre lo que ves. Dibuja en la pizarra cómo comprobarías tu idea."],
+    ["Pila de libros","Calcula la altura de la pila de libros y comprueba tu estimación con el metro."],
+    ["Cuaderno y lápiz","Elige un resultado y explica a tu grupo qué observación lo respalda."]
   ],
   "stations": [
     "board",

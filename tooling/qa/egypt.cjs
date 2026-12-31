@@ -270,9 +270,9 @@ async function checkGallery({b,wait,inside,control,click,size}){
     const {width:w,height:h}=mat.geometry.parameters;
     return [width(web),width(board.node),!!board.bench,
       mat.position.x-w/2<-5.36 && mat.position.x+w/2>2.93 && mat.position.z-h/2<4.36];
-  }),[418,264,true,true]);
+  }),[418,306,true,true]);
   await pose(4.58,-1.85,0,'sala',-.026);
-  await pose(-.70,-5.60,Math.PI/2,'estacion');
+  await pose(-.70,-4.88,Math.PI/2,'estacion');
   const deck='smartTwinViewer.context.workshop.view.nodes.get("surface:board:custom-museum-board").deck';
   async function pressDeck(key){
     const point=await b.call(action=>{
@@ -291,12 +291,18 @@ async function checkGallery({b,wait,inside,control,click,size}){
     const options={radius:.25,height:1.65,eyeHeight:1.65};
     const free=(x,z)=>world.canOccupyCapsule(eye.set(x,1.67,z),options);
     const stop=world.moveWalkingCapsule(eye.set(-3.1,1.67,3.84),eye.clone().set(-5.32,1.67,3.84),options);
-    return {stand:free(-4.86,5.11),rim:free(-4.4,3.84),sofa:free(4.02,-6.48),
+    const bench=c.workshop.view.nodes.get('surface:board:custom-museum-board').bench;
+    const p=bench.root.getWorldPosition(eye.clone());
+    const down=new c.raycontrol.raycaster.constructor(eye.clone().set(10,1.65,0),eye.clone().set(0,-1,0));
+    const teleport=down.intersectObject(c.editorRoots.hall.getObjectByName('teleport')).length>0;
+    const walk=world.moveWalkingCapsule(eye.clone().set(7,1.67,0),eye.clone().set(10,1.67,0),options);
+    return {teleport,wing:free(10,0)&&walk.x>9.94&&world.walkingSupport(eye.clone().set(10,1.67,0),options)!=null,
+      lab:Math.hypot(p.x-8.88,p.z-3.18)<.01&&!free(p.x,p.z),stand:free(-4.86,3.84),rim:free(-4.4,3.84),sofa:free(4.02,-6.48),
       center:free(2.107,.291)&&free(1.697,-2.58)&&free(-.513,-.97),
       desk:free(-2.42,-.85),chair:free(-3.02,.21),aisle:free(.75,1.92),stop:stop.x};
   });
   console.log('Colisiones',collisions);
-  assert(collisions.center&&collisions.aisle&&collisions.stop> -4.15&&collisions.stop< -3.8);
+  assert(collisions.teleport&&collisions.lab&&collisions.wing&&collisions.center&&collisions.aisle&&collisions.stop> -4.3&&collisions.stop< -3.8);
   for(const part of ['stand','rim','sofa','desk','chair'])assert.equal(collisions[part],false,part);
   const seated='smartTwinViewer.context.lobbyMeeting.seat';
   const tablet=async()=>click(await b.call(()=>{
@@ -345,7 +351,7 @@ async function checkGallery({b,wait,inside,control,click,size}){
   await wait('!'+seated,3000);
   await size(false);
   if(process.argv.includes('--meeting'))return;
-  await pose(-.70,-5.60,Math.PI/2,null);
+  await pose(-.70,-4.88,Math.PI/2,null);
   await pressDeck('slides');
   await wait(deck+'.mode==="slides"',3000);
   await pressDeck('edit');
@@ -405,7 +411,7 @@ async function checkGallery({b,wait,inside,control,click,size}){
   await panelAction('Monitor de vídeo');
   await wait('smartTwinViewer.context.editorRoots.hall.getObjectByName("Información · Monitor de vídeo").userData.guideActions.includes("Usar monitor")',3000);
   await pose(-.58,-4.9,Math.PI/2,'taller',.01);
-  await pose(-1.65,-3.62,Math.PI/2,'mesa',-.18);
+  await pose(8.88,1.13,Math.PI,'mesa',-.18);
   await panelAction('Usar el metro');
   await panelAction('Usar el metro',true);
   await wait('smartTwinViewer.context.workshop.mode==="distance"',3000);
@@ -413,10 +419,10 @@ async function checkGallery({b,wait,inside,control,click,size}){
   await pose(.52,2.72,Math.PI,'piso',-.44);
   await pose(.52,1.65,Math.PI,'pared');
   for(const id of ['piramide','meresanj','menna','wahty','mehu','hermanos','abu-simbel'])await enter(id);
-  await pose(3.45,-1.71,-Math.PI/2,'galeria');
+  await pose(7.05,-1.71,-Math.PI/2,'galeria');
   for(const id of ['tutankamon','abu-serga','copto','muhammad-ali','alfath','gayer-anderson'])await enter(id);
-  await pose(-1.67,-5.62,Math.PI/2,'pizarra',-.1);
-  await pose(-1.42,-5.62,Math.PI/2,null,.17);
+  await pose(-1.67,-4.88,Math.PI/2,'pizarra',-.1);
+  await pose(-1.42,-4.88,Math.PI/2,null,.32);
   await panelAction('Pizarra');
   await panelAction('Pizarra',true);
   await wait('smartTwinViewer.context.workshop.mode==="draw"',3000);
@@ -424,12 +430,12 @@ async function checkGallery({b,wait,inside,control,click,size}){
   await pose(-2.8,2.92,Math.PI/2,'acceso-oeste');
   await pose(3.65,4.15,-2.6,'acceso-sur');
   await enter('piramide');
-  for(const [id,z] of [['piramide',5.11],['abu-simbel',3.84],['menna',2.57]]){
-    await pose(-3.06,z,Math.PI/2,'modelo-'+id);
+  for(const [id,x,z,yaw] of [['piramide',7.33,1.15,Math.PI],['abu-simbel',9.62,-4.36,0],['menna',-2.9,3.84,Math.PI/2]]){
+    await pose(x,z,yaw,'modelo-'+id);
     await enter(id,true);
   }
   await size(true);
-  await pose(.18,-5.60,Math.PI/2,null);
+  await pose(.18,-4.88,Math.PI/2,null);
   await pressDeck('slides');
   await wait(deck+'.mode==="slides"',3500);
   await pressDeck('edit');
@@ -449,7 +455,7 @@ async function checkGallery({b,wait,inside,control,click,size}){
     const width=id=>Math.round(240*nodes.get('surface:'+id).node.getWorldScale(c.camera.position.clone()).x);
     return [width('browser:custom-museum-web'),width('board:custom-museum-board'),
       !!c.editorRoots.hall.getObjectByName('Pavimento · monumentos')];
-  }),[418,264,false]);
+  }),[418,306,false]);
   assert.equal(await b.evaluate('smartTwinViewer.getStats().frameErrors'),0);
 }
 if(require.main===module)run(process.argv.includes('--live')).catch(error=>{console.error(error.stack);process.exitCode=1;});

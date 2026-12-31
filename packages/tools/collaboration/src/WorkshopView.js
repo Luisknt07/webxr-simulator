@@ -314,19 +314,19 @@ export default class WorkshopView{
   position.add(new THREE.Vector3(config.offsetX, config.offsetY, config.offsetZ).applyQuaternion(rotation));
   rotation.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(config.pitch * Math.PI / 180, config.yaw * Math.PI / 180, 0, 'YXZ')));
   if (!scaleWithOwner) scale.set(1, 1, 1);
-  let width=config.width;
+  let width=config.width,benchMount=this.workshop.lobbyBench;
   if(mount){
    const original=mount.original;
    const aligned=original.position.every((v,i)=>Math.abs(position.getComponent(i)-v)<.001) &&
     Math.abs(rotation.dot(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),original.yaw)))>.99999 &&
     Math.abs(scale.x-1)<.001 && Math.abs(width-original.behavior.width)<.001;
-   if(aligned){position.fromArray(mount.position);width=mount.width;}
+   if(aligned){position.fromArray(mount.position);width=mount.width;benchMount=mount.bench;}
   }
   scale.multiplyScalar(width / surfaces.kinds[entry.item.kind].width);
   // Compensate for wall/equipment size while keeping the panel attached to its actor.
   node.matrix.compose(position, rotation, scale).premultiply(new THREE.Matrix4().getInverse(owner.matrixWorld));
   node.matrixWorldNeedsUpdate = true;
-  if(entry.bench)placeBench(entry.bench,position,rotation,scale,surface.benchSide);
+  if(entry.bench)placeBench(entry.bench,position,rotation,scale,surface.benchSide,benchMount);
  }
  sync(items,snap=false){
   this.ink.syncSculpt(items);

@@ -1,3 +1,4 @@
+import {eastExtension,lab} from './LobbyLayout.js';
 import {solid} from './LobbyBodies.js';
 import * as THREE from 'three';
 
@@ -72,21 +73,18 @@ export function interior(root,profile,consoleFace,mounts,model){
     if(profile.models && !model.targets[i])continue;
     solid(root,'Expositor',x,z,r+.04,1.5);
     ground(x,z,r);
-    round(x,z,.05,r+.03,r+.03,.098,base);
-    round(x,z,.11,r,r,.027,light,true);
-    round(x,z,.16,r+.014,r,.073,steel);
-    round(x,z,.53,r-.008,r-.008,.68,base);
-    // Fluted veneer between a recessed toe and the metal rim.
-    for(let j=0;j<52;j++){
-      const a=j*Math.PI/26;
-      box(x+Math.sin(a)*r,.523,z+Math.cos(a)*r,r*.098,.66,.02,
-        wood.clone().multiplyScalar(.83+rand()*.4),new THREE.Euler(0,a,0));
-    }
-    round(x,z,.824,r+.03,r+.03,.25,base);
-    round(x,z,.958,r+.029,r+.029,.023,light,true);
-    round(x,z,.984,r+.04,r+.02,.033,steel);
-    round(x,z,1.008,r*.77,r*.77,.018,brass,true);
-    round(x,z,1.02,r*.735,r*.735,.013,base);
+    // Honed stone, an inset bronze neck and a thin backlit display top.
+    const stone=linear('#c6c3b8');
+    round(x,z,.06,r*.84,r*.84,.12,base);
+    round(x,z,.121,r*.82,r*.82,.012,light,true);
+    round(x,z,.155,r*.87,r*.78,.055,steel);
+    round(x,z,.472,r*.78,r*.6,.58,stone);
+    round(x,z,.775,r*.60,r*.6,.026,brass);
+    round(x,z,.847,r*.59,r*.59,.12,base);
+    round(x,z,.93,r*.69,r+.022,.056,steel);
+    round(x,z,.969,r+.022,r+.022,.022,light,true);
+    round(x,z,1.00,r+.024,r+.024,.042,base);
+    round(x,z,1.023,r*.925,r*.925,.008,steel);
     if(bubble)continue;
     // Keep only the model's actual triangles selectable. Rays can pass
     // through open arches and between adjacent exhibits.
@@ -98,7 +96,7 @@ export function interior(root,profile,consoleFace,mounts,model){
       v.fromArray(points,j).applyAxisAngle(axis,yaw);
       points[j]=v.x+x;points[j+2]=v.z+z;
     }
-    if(model.targets[i]){
+    if(model.targets[i]||model.hasSample(i)){
       const piece=buildMesh(points.splice(start),colors.splice(start));
       piece.geometry.computeBoundingBox();
       piece.geometry.boundingBox.getCenter(piece.position);
@@ -219,12 +217,47 @@ export function interior(root,profile,consoleFace,mounts,model){
         parcel(.055,.247,0,.23,.19,.206);
       }
     }else if(profile.id==='educacion'){
-      for(let j=0;j<4;j++){
+      if(i===0){
+        for(const side of [-1,1]){
+          const roll=new THREE.Euler(0,0,side*.14);
+          box(side*.136,1.061,0,.278,.016,.366,navy,roll);
+          box(side*.136,1.09,0,.269,.042,.352,paper,roll);
+          for(let k=0;k<12;k++)box(side*.135,1.112,k*.023-.131,.19,.002,.003,steel,roll);
+        }
+      }else if(i===2){
+        block(0,.026,0,.41,.052,.32,paper);
+        block(0,.057,0,.413,.01,.328,navy);
+        for(let k=-5;k<=5;k++)block(-.196,.056,k*.027,.041,.023,.006,brass);
+        box(0,1.1,.026,.295,.015,.015,orange,new THREE.Euler(0,.37,0));
+      }else for(let j=0;j<4;j++){
         const spin=new THREE.Euler(0,.16*Math.sin(i+j),0);
         for(const h of [0,.065])box(x,1.033+j*.078+h,z,.36,.012,.26,[navy,orange,brass,wood][(i+j)%4],spin);
         box(x,1.065+j*.078,z,.35,.055,.24,paper,spin);
       }
     }else if(profile.id==='agropecuaria'){
+      if(i===2){
+        for(const side of [-1,1]){
+          block(.216*side,.087,0,.023,.174,.343,wood);
+          for(const h of [.044,.126])block(0,h,.159*side,.42,.07,.023,oak);
+        }
+        block(0,.013,0,.42,.026,.32,wood);
+        for(let j=-2;j<=2;j++)for(let k=-1;k<=1;k++){
+          batch(new THREE.SphereBufferGeometry(.056,14,9),x+j*.08,1.175+rand()*.035,z+k*.093,
+            linear(['#ac4e23','#db7321','#e69731'][(j+2)%3]));
+        }
+        return;
+      }
+      if(i===1){
+        block(0,.041,0,.62,.082,.41,wood);
+        for(const dx of [-.205,0,.205])for(const dz of [-.10,.10]){
+          block(dx,.087,dz,.19,.014,.181,base);
+          for(const side of [-1,1]){
+            batch(new THREE.SphereBufferGeometry(1,10,7).scale(.038,.111,.029),
+              x+dx+.039*side,1.2+rand()*.096,z+dz,linear(side<0?'#729a43':'#408553'),new THREE.Euler(0,0,-side*.49));
+          }
+        }
+        return;
+      }
       round(x,z,1.155,.14,.2,.255,linear('#be7754'));
       round(x,z,1.28,.215,.215,.04,wood);
       for(let j=0;j<14;j++){
@@ -273,7 +306,9 @@ export function interior(root,profile,consoleFace,mounts,model){
     }
   }
   // Leave a clear line of sight to the entrance guide and the whiteboard.
-  foliage(7.27,-6.17,1.9);
+  foliage(7.42,-6.47,1.95);
+  foliage(11.23,-6.44,1.5);
+  foliage(10.83,3.06,1.6);
   if(profile.museum)foliage(-4.84,6.02,1.18);
   else foliage(profile.studioWall?.span<4?5.94:1.99,-6.48,1.18);
   // Lounge against the name wall, outside the side aisle.
@@ -316,7 +351,7 @@ export function interior(root,profile,consoleFace,mounts,model){
       for(const sign of [-1,1])cushion(sign*(width/2-.475),.655,.004,.36,.36,.145,.069,
         sign===1?brass:linear('#f9e6bf'),-.25,-.18*sign);
     }
-    // The east gallery's marked walking strip starts at x=6.26 m.
+    // Keep the lounge out of the video and gallery approaches.
     sofa(4.02,-6.48,0,3);
     sofa(5.47,-4.75,-1.81,2);
     // Low nesting tables and a ceramic vase with a small spray of leaves.
@@ -345,15 +380,36 @@ export function interior(root,profile,consoleFace,mounts,model){
   box(-5.38,2.08,-.85,.66,4.16,3.32,base);
   const identity=profile.studioWall?.identity||{x:4.60,width:6.42};
   box(identity.x,2.14,-7.19,identity.width,4.28,.10,wood);
-  if(profile.id!=='artes'&&!profile.museum)box(8.21,2.06,-1.71,.2,4.12,10.24,base);
-  // Thin light tracks above the portal area, never at the user's eye level.
-  for(const [r,y,width,color] of [[2.37,3.96,.066,steel],[2.37,3.905,.038,light],[2.18,3.96,.014,brass]]){
-    batch(new THREE.TorusBufferGeometry(r,width,8,96),.89,y,-.98,color,new THREE.Euler(Math.PI/2,0,0),color!==steel);
+  if(profile.id!=='artes'&&!profile.museum)box(eastExtension+8.21,2.06,-1.71,.2,4.12,10.24,base);
+  // The short return is a separate measuring bay with full-size samples.
+  const [bx,,bz]=lab.position;
+  box(bx,11/6,3.833,3,11/3,.089,base);
+  if(profile.studioWall.board.bench){
+    const body=solid(root,'Mesa de medición',bx,bz,1.10,.84,.58);
+    body.userData.lobbyBench=true;
+    ground(bx,bz,.56);
   }
-  // Hang the ring from a cross rail under the skylight (underside at 5.44 m).
-  box(.89,5.397,-.98,4.99,.086,.086,steel);
-  for(const dx of [-2.37,2.37]){
-    box(.89+dx,4.68,-.98,.014,1.44,.014,steel);
+  // A suspended oak raft links the conference area to the extended gallery.
+  // All baffles and light profiles share the existing vertex-colour batch.
+  const trim=linear('#202c35'),oak=linear('#b28155'),led=linear('#fff1d5');
+  box(3.46,4.37,-.85,16.74,.10,4.02,trim);
+  for(let j=0;j<66;j++){
+    const x=-4.68+j*.25;
+    box(x,4.23,-.85,.138,.213,3.92,oak.clone().multiplyScalar(.8+rand()*.36));
+  }
+  for(const z of [-2.84,1.14]){
+    box(3.46,4.21,z,16.74,.205,.09,trim);
+    box(3.46,4.099,z,16.74,.021,.044,led,null,true);
+  }
+  // Recessed hexagonal absorbers and offset warm-white underside diffusers.
+  for(let j=0;j<7;j++){
+    const cx=1.13+j*1.41,cz=-.85+(j%2?.407:-.407);
+    roundHex(cx,cz,4.06,.919,.106,trim);
+    roundHex(cx,cz,4.00,.856,.019,j%3?led:light,true);
+    roundHex(cx,cz,3.988,.817,.022,steel);
+  }
+  function roundHex(x,z,y,r,h,c,on=false){
+    batch(new THREE.CylinderBufferGeometry(r,r,h,6),x,y,z,c,new THREE.Euler(0,Math.PI/6,0),on);
   }
   function buildMesh(vertices,tints){
     const geom=new THREE.BufferGeometry();

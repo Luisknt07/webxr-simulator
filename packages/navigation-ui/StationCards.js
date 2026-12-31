@@ -63,13 +63,14 @@ export function stationCards(ctx,profile,slots,mounts,activate,meet,welcome,targ
     label:profile.museum?'Ver ficha':'Sala grupal',run:profile.inspect||meet});
   const board=slots.find(item=>item?.tool==='board');
   cards.push({title:board?.title||'Pizarra',text:'Dibuja o elige Diapositivas, Web o Compartir en la parte superior. Con Editar puedes crear una presentación. Vuelve a Pizarra para recuperar tus trazos.',
-    position:profile.studioWall?[-3.89,3.02,-5.62]:[-3.84,2.87,-5.59],
+    position:profile.studioWall?.board.bench?[-3.76,3.32,profile.studioWall.board.position[2]]:profile.studioWall?[-3.89,3.02,-5.62]:[-3.84,2.87,-5.59],
     ...(profile.studioWall?{folded:true,width:.84,foldedWidth:.94}:{}),range:3.55,label:'Dibujar',run:()=>use(ctx,'board'),
     enabled:()=>workshop(ctx)?.sketchEnabled&&!!panel(ctx,'board','board')});
   const measure=slots.find(item=>item?.tool==='measure');
   if(measure&&!profile.studioWall)cards.push({title:measure.title,text:profile.guide[measure.id],position:[-3.78,1.7,-3.24],
     range:2.45,label:'Medir',run:()=>activate(measure.id),enabled:()=>!!workshop(ctx)?.meterEnabled});
-  if(profile.studioWall)cards.push({title:'Usar el metro',position:[-3.86,1.64,-3.62],
+  const bench=profile.studioWall?.board.bench;
+  if(profile.studioWall)cards.push({title:'Usar el metro',position:bench?[bench.position[0],1.30,bench.position[2]]:[-3.86,1.64,-3.62],
     text:profile.guide?.[measure?.id]||'Toma el metro de la mesa. Marca dos esquinas de una pieza y compara la distancia con la regla de 100 cm.',
     range:2.85,width:.88,label:'Medir',folded:true,foldedWidth:.92,
     run:()=>measure?activate(measure.id):workshop(ctx).setMode('distance'),enabled:()=>!!workshop(ctx)?.meterEnabled && !!panel(ctx,'board','board')?.bench});
@@ -82,7 +83,7 @@ export function stationCards(ctx,profile,slots,mounts,activate,meet,welcome,targ
     const [title,text]=exhibit;
     const label=slot?({board:'Dibujar',measure:'Medir',web:'Usar monitor'}[slot.tool]||'Entrar'):'';
     const run=slot?()=>activate(slot.id):undefined;
-    cards.push({title,text,enabled:()=>!ctx.lobbyMeeting?.expanded,position:[x,2.16,z],range:2.6,width:1,label,run,folded:true,foldedWidth:.88});
+    cards.push({sample:'sample-'+i,title,text,enabled:()=>!ctx.lobbyMeeting?.expanded,position:[x,2.14,z],range:2.75,width:1,label:slot?.tool==='warehouse'?'Ir a la bodega':label,run,folded:true,foldedWidth:.88});
   });
   return cards;
 }

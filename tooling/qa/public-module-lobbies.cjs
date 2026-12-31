@@ -44,22 +44,20 @@ async function run(){
         if(!r.width||!button.contains(document.elementFromPoint(x,y)))throw Error('Control oculto '+s+' '+JSON.stringify({x,y,intercepting:document.elementFromPoint(x,y)?.outerHTML.slice(0,140)}));
         return [x,y];
       },selector));
-      const faceRow=async name=>{
+      const faceExhibit=async (index,name)=>{
         await ui('.lobby-nav>button:nth-child(2)');
-        await ui('.lobby-choices [data-guide="exhibits"]');
+        await ui('.lobby-choices [data-guide="exhibit-'+index+'"]');
         await delay(350);
-        assert(await b.call(()=>{
+        assert(await b.call(i=>{
           const c=smartTwinViewer.context;
           const row=c.editorRoots.hall.getObjectByName('Estaciones del módulo').children.filter(m=>m.name==='Colisión · Expositor');
-          return row.length===3&&row.every(m=>{
-            const p=m.position.clone();p.y=1.45;p.project(c.camera);
-            return Math.abs(p.x)<.93&&Math.abs(p.y)<.93&&p.z<1;
-          });
-        }),'El menú debe encuadrar las tres muestras');
+          const p=row[i].position.clone();p.y=1.32;p.project(c.camera);
+          return Math.abs(p.x)<.05&&Math.abs(p.y)<.05&&p.z<1;
+        },index),'El menú debe encuadrar la muestra '+index);
         if(name)await b.screenshot(name);
       };
       const portal=async id=>{
-        await faceRow('muestras-'+id);
+        await faceExhibit(id==='paisaje'?2:0,'muestras-'+id);
         await click(await b.call(key=>{
           const c=smartTwinViewer.context;
           const panel=c.raycontrol.states['module-portals'].colliderMesh.find(o=>o.userData.destination===key);
@@ -164,16 +162,22 @@ async function run(){
           const video=c.workshop.view.nodes.get('surface:browser:custom-museum-web');
           const row=root.getObjectByName('Estaciones del módulo').children.filter(m=>m.name==='Colisión · Expositor');
           const free=(x,z)=>c.collisionWorld.canOccupyCapsule(c.camera.position.clone().set(x,1.67,z),{radius:.25,height:1.65,eyeHeight:1.65});
-          return row.length===3&&row.every(m=>Math.abs(m.position.x)>4.7&&!free(m.position.x,m.position.z))&&
+          return row.length===3&&row.every(m=>(Math.abs(m.position.x)>4.7||m.position.z>5)&&!free(m.position.x,m.position.z))&&
             free(-.513,-.97)&&free(1.697,-2.58)&&free(2.107,.291)&&!root.getObjectByName('Pavimento · estaciones')&&
-            !!root.getObjectByName('Taller · pizarra y medición')&&!!root.getObjectByName('Marco · sala de vídeo')&&
-            width(board)===264&&width(video)===(root.getObjectByName('doorC').visible?291:418)&&
+            !!root.getObjectByName('Taller · pizarra')&&!!root.getObjectByName('Taller · medición')&&!!root.getObjectByName('Marco · sala de vídeo')&&
+            width(board)===306&&width(video)===418&&!root.getObjectByName('doorC').visible&&
             !!c.lobbyMeeting&&chairs.length===4&&!!cover?.material.map.image?.naturalWidth&&board?.deck?.mode==='board';
         }),'Mural y pizarra de '+id,10000);
         console.log('Mural, pizarra y monitores · '+id);
         await cover(id);
       };
       await checkHall('artes',true);
+      assert(await b.call(()=>{
+        const c=smartTwinViewer.context,paintings=c.editorRoots.hall.getObjectByName('paintings');
+        const p=paintings.getObjectByName('bosch').getWorldPosition(c.camera.position.clone());
+        const ray=new c.raycontrol.raycaster.constructor(p.clone().add(c.camera.position.clone().set(-1.8,0,0)),p.clone().set(1,0,0));
+        return p.x>11.5&&p.x<11.91&&ray.intersectObject(paintings,true).some(h=>h.object.name==='bosch');
+      }),'Los cuadros siguen en la pared ampliada y admiten la lupa');
       const guideClick=(title,x,y)=>b.call((title,x,y)=>{
         const c=smartTwinViewer.context,face=c.editorRoots.hall.getObjectByName('Información · '+title);
         if(!face?.visible)throw Error('Sin panel visible para '+title);
@@ -327,8 +331,13 @@ async function run(){
       }
       await choose('industria');await checkHall('industria',false);
       await b.screenshot('industrial-lobby');
-      await faceRow('industrial-muestras');
-      for(const [x,z,yaw,shot] of [[.62,-3.5,0,'industrial-video'],[-1.12,-4.88,Math.PI/2,'industrial-taller']]){
+      for(const [index,title] of ['Carga paletizada','Estantería de carga','Transportador de rodillos'].entries()){
+        await faceExhibit(index,'industrial-muestras-'+index);
+        await target('Destino · '+title);
+        await wait('smartTwinViewer.context.editorRoots.hall.getObjectByName("Información · '+title+'")?.userData.guideActions?.includes("Ampliar")');
+        assert.equal(await b.evaluate('smartTwinViewer.context.workshop.mode'),'select');
+      }
+      for(const [x,z,yaw,shot] of [[-1.37,-3.5,0,'industrial-video'],[8.88,.23,Math.PI,'industrial-medicion'],[5.3,1.55,.99,'industrial-equipo'],[3,2.9,-.84,'industrial-ampliacion'],[-1.12,-4.88,Math.PI/2,'industrial-taller']]){
         await b.call(([x,z,yaw])=>{
           const c=smartTwinViewer.context;
           c.cameraRig.position.set(x,.002,z);c.camera.rotation.set(.08,yaw,0,'YXZ');c.resetCollisionPose();
@@ -350,14 +359,14 @@ async function run(){
       assert.deepEqual(await b.evaluate('smartTwinViewer.context.cameraRig.position.toArray()'),before);
       assert.equal(await b.evaluate('smartTwinViewer.context.workshop.mode'),'distance');
       await b.evaluate('smartTwinViewer.context.workshop.setMode("select")');
-      await b.call(()=>{const c=smartTwinViewer.context;c.cameraRig.position.set(-1.86,0,-4.5);c.camera.rotation.set(0,0,0);c.resetCollisionPose();});
+      await b.call(()=>{const c=smartTwinViewer.context;c.cameraRig.position.set(4.78,0,3.32);c.camera.rotation.set(0,Math.PI,0);c.resetCollisionPose();});
       await delay(450);
       assert(await b.call(()=>{
         const c=smartTwinViewer.context;
-        const door=c.editorRoots.hall.getObjectByName('doorC');
+        const door=c.editorRoots.hall.getObjectByName('doorA');
         const info=c.editorRoots.hall.getObjectByName('Visita · Bodega Industrial');
         return door.visible && !!info.userData.description && !!info.userData.preview &&
-          info.position.x+.56<door.position.x-.67;
+          info.position.x-.56>door.position.x+.67;
       }));
       await b.screenshot('industrial-door');
       // The blue doorway is exercised in Arts and the museum. Its companion

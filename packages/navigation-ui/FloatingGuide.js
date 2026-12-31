@@ -23,7 +23,7 @@ export function floatingGuide(ctx,root,entries){
     root.add(mesh);
     return {mesh,entry,range:entry.range||3.4,folded:!!entry.folded,large:false};
   });
-  let current,painted;
+  let current,painted,selected;
   const actions=[],planes=[],ray=ctx.raycontrol,key='floating-guide-'+(++serial);
   function draw(panel){
     const {entry,mesh,large,folded}=panel;
@@ -40,7 +40,10 @@ export function floatingGuide(ctx,root,entries){
       g.fillText(text,x+width/2,y+height/2,width-28);
       actions.push({x,y,width,height,run,text});
     };
-    const fold=()=>{panel.folded=!panel.folded;draw(panel);};
+    const fold=()=>{
+      if(panel.entry.sample){selected=null;return;}
+      panel.folded=!panel.folded;draw(panel);
+    };
     if(folded)button(12,12,936,170,'+   '+entry.title,fold);
     else{
       card.draw(body,{messageType:'guide',fontSize:.058,...entry,backgroundOpacity:1});
@@ -71,13 +74,21 @@ export function floatingGuide(ctx,root,entries){
     if(current)current.mesh.visible=false;
     if(visible&&!ctx.publicDialogOpen&&!ctx.studioMenuOpen&&!ctx.workshopToolActive){
       for(const panel of panels){
-        const {mesh,range,entry}=panel;
+        const {mesh,entry}=panel;
+        // The plinth has a permanent nameplate. Its information sheet is
+        // opt-in and stays legible when selected from across the aisle.
+        if(entry.sample && panel!==selected)continue;
+        const range=entry.sample?18:panel.range;
         if(entry.enabled && !entry.enabled())continue;
         // The portrait entrance is lower, below the reticle and above both joysticks.
         if(entry.portrait)mesh.position.fromArray(!ctx.vrMode && ctx.camera.aspect<.86?entry.portrait:entry.position);
         mesh.getWorldPosition(offset).sub(eye);
         const d=offset.length(),alignment=offset.dot(direction)/d;
-        if(d<.56 || d>=range || alignment<.58)continue;
+        if(d<.56 || d>=range || alignment<.58){
+          if(panel===selected)selected=null;
+          continue;
+        }
+        if(panel===selected){next=panel;distance=d;break;}
         const score=d/range+(1-alignment)*1.85-(current===panel ? .075 : 0);
         if(score<best){next=panel;best=score;distance=d;}
       }
@@ -85,11 +96,12 @@ export function floatingGuide(ctx,root,entries){
     current=next;
     planes.length=0;
     if(current){
-      const {mesh,entry,range,folded,large}=current;
+      const {mesh,entry,folded,large}=current;
+      const range=entry.sample?18:current.range;
       if(painted!==current)draw(current);
       mesh.lookAt(eye);
       const fit=ctx.vrMode?1:Math.min(1,ctx.camera.aspect*1.25);
-      const base=entry.width||1.05;
+      const base=Math.max(entry.width||1.05,entry.sample?distance*.33:0);
       const width=Math.min(folded?(entry.foldedWidth||base*.64):large?base*1.38:base,distance*fit*(large?1.17:.88));
       mesh.scale.set(width,folded?width*194/704:width,1);
       mesh.material.opacity=Math.min(1,(range-distance)/.32,(distance-.56)/.24);
@@ -106,7 +118,13 @@ export function floatingGuide(ctx,root,entries){
     for(const {mesh} of panels)root.remove(mesh);
     map.dispose();material.dispose();geo.dispose();
   }
-  return {update,dispose};
+  function inspect(id){
+    const panel=panels.find(p=>p.entry.sample===id);
+    if(!panel)return;
+    panel.folded=false;selected=panel;painted=null;
+    update();
+  }
+  return {update,dispose,inspect};
 }
 
 export function arrivalGuide(ctx,root,title,text){

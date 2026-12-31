@@ -7,9 +7,9 @@ export default {
   "heading": "Alimentos",
   "subtitle": "Control de lotes y trazabilidad",
   exhibits: [
-    ["Recepción de lotes","Agrupa los envases de un mismo lote. Dibuja el recorrido de cada grupo desde la recepción."],
-    ["Almacenamiento","Observa los niveles de la estantería. Calcula el espacio que necesita cada caja."],
-    ["Despacho","Sigue el paquete hasta la salida. Comprueba en la ficha el número de lote y su destino."]
+    ["Lote paletizado","Agrupa los envases de un mismo lote. Dibuja el recorrido de cada grupo desde la recepción."],
+    ["Estantería de cajas","Observa los niveles de la estantería. Calcula el espacio que necesita cada caja."],
+    ["Rodillos de despacho","Sigue el paquete hasta la salida. Comprueba en la ficha el número de lote y su destino."]
   ],
   "stations": [
     "board",

@@ -3,11 +3,11 @@ export default {
   accent:'#ffbf48', heading:'Industria y logística', subtitle:'Recepción, control de carga y despacho',
   exhibits: [
         ['Carga paletizada','Agrupa las cajas sobre el pallet sin que sobresalgan. Coloca las más pesadas en la base.'],
-        ['Estantería','Los largueros naranjas soportan los pallets. Identifica el pasillo y la altura de cada ubicación.'],
-        ['Transportador','Los rodillos mueven las cajas hacia la clasificación. Compara la anchura de la banda con la base del embalaje.']
+        ['Estantería de carga','Los largueros naranjas soportan los pallets. Identifica el pasillo y la altura de cada ubicación.'],
+        ['Transportador de rodillos','Los rodillos mueven las cajas hacia la clasificación. Compara la longitud de los rodillos con la base del embalaje.']
       ],
   stations:['bodega','medicion','web'],
-  welcome:'Explora la mesa y el monitor. Para seguir la carga desde la recepción hasta el despacho, elige la maqueta o el portal de Bodega Industrial.',
+  welcome:'Explora las tres maquetas. Para ir a Bodega Industrial, gira hacia la pared trasera y busca el portal junto a la carga paletizada.',
   guide:{
     bodega:'En Recepción, elige un embalaje y autoriza la entrada. Sigue la carga por la banda y revisa el despacho en el monitor.',
     medicion:'Marca dos extremos del embalaje con el metro. Compara el ancho y el largo antes de elegir dónde guardarlo.',
