@@ -78,7 +78,7 @@ export function stationCards(ctx,profile,slots,mounts,activate,meet,welcome,targ
   mounts.forEach(({x,z,bubble},i)=>{
     if(bubble)return;
     const slot=targets[i];
-    const exhibit=profile.exhibits?.[i] || (slot && [slot.title,slot.guide]);
+    const exhibit=profile.exhibits?.[i] || (slot && [slot.title,slot.guide||profile.guide?.[slot.id]]);
     if(!exhibit)return;
     const [title,text]=exhibit;
     const label=slot?({board:'Dibujar',measure:'Medir',web:'Usar monitor'}[slot.tool]||'Entrar'):'';

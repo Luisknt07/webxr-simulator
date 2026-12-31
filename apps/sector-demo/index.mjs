@@ -5,10 +5,10 @@ import {composeSelection} from '../../packages/core/index.js';
 import {parseProject} from '../../packages/contracts/index.js';
 import {discoverLocalModules} from '../../tooling/modules/discover.mjs';
 
-const examples = new Set(['agricultura', 'turismo', 'educacion', 'alimentos', 'artes']);
+const examples = new Set(['agricultura', 'turismo', 'educacion', 'alimentos', 'artes', 'salud']);
 export async function runSectorExample(name = 'agricultura') {
-  if (!examples.has(name)) throw new Error('Choose agricultura, turismo, educacion, alimentos or artes.');
-  const project = parseProject(await readFile(new URL(`../../projects/${name}/project.json`, import.meta.url), 'utf8'));
+  if (!examples.has(name)) throw new Error('Choose agricultura, turismo, educacion, alimentos, artes or salud.');
+  const project = parseProject(await readFile(new URL(name==='salud'?'../../modules/salud/projects/demo/project.json':`../../projects/${name}/project.json`, import.meta.url), 'utf8'));
   const {catalog} = discoverLocalModules();
   const host = await composeSelection({catalog, worldId: project.worldId, selections: project.modules.map(module => ({moduleId: module.id, functions: module.functions}))});
   try {
@@ -28,6 +28,7 @@ export async function runSectorExample(name = 'agricultura') {
       result = await Promise.all(project.entities.map(entity => host.dispatch('arts.atelier:activity',entity.components[0].data)));
     }
     if (name === 'turismo') { const route = project.entities[0].components[0].data; await host.dispatch('tourism.routes:configure', route); for (const point of route.points) await host.dispatch('tourism.routes:visit', {routeId: route.id, visitorId: 'guest-demo', position: point.position}); result = await host.dispatch('tourism.routes:progress', {routeId: route.id, visitorId: 'guest-demo'}); }
+    if (name === 'salud') result = await host.dispatch('health.anatomy:catalog');
     if (name === 'educacion') { const assessment = project.entities[0].components[0].data; await host.dispatch('education.assessment:configure', assessment); result = await host.dispatch('education.assessment:submit', {assessmentId: assessment.id, learnerId: 'learner-demo', answers: {'stop-before-lifting': true, units: 0}}); }
     return {application: 'sector-demo', sector: name, result, status: host.status(), state: host.exportState()};
   } finally { await host.dispose(); }

@@ -10,6 +10,7 @@ import {openArtActivity} from '../../../packages/tools/collaboration/src/Worksho
 // A room has a single simulation and permissions boundary. The group portals
 // use tools and panoramic overlays that can run without leaving that room.
 export function meetingStations(profile,features){
+  if(profile.id==='salud')return stationSlots(profile,features);
   if(profile.id==='turismo')return [
     {id:'museum',title:'Museo',panorama:4},
     {id:'tower',title:'Tiger & Turtle',panorama:5},
@@ -72,6 +73,7 @@ export default class SharedLobby {
     this.museum.set(tour.id,tour.era);
   }
   dispose(){
+    this.restoreSubtitle?.();this.restoreSubtitle=null;
     this.museum?.dispose();this.museum=null;
     this.arrival?.dispose();this.arrival=null;
     this.portals?.dispose();this.portals=null;
@@ -114,6 +116,12 @@ export default class SharedLobby {
     if(!this.portals || key!==this.key){
       if(this.portals)this.dispose();
       this.key=key;this.profile=profile;
+      const subtitle=this.studio.header?.querySelector('.studio-brand small');
+      if(subtitle){
+        const original=subtitle.textContent;
+        subtitle.textContent=profile.title;
+        this.restoreSubtitle=()=>{subtitle.textContent=original;};
+      }
       const features={...ctx.sceneFeatures,sketch:w.sketchEnabled,meter:w.meterEnabled};
       this.slots=individual && profile.id!=='turismo'?stationSlots(profile,features):meetingStations(profile,features);
       // Only align the stock fixtures. Author edits to a screen's transform
@@ -165,6 +173,17 @@ export default class SharedLobby {
     const room=s.room,profile=this.profile;
     this.busy=true;
     try{
+      if(task.tool==='health'&&this.portals?.lab){
+        const c=s.ctx,lab=this.portals.lab;
+        lab.open(id);
+        const {position:[x,y,z],distance}=lab.viewpoint();
+        if(!c.vrMode){
+          c.cameraRig.position.set(x,0,z-distance);
+          c.camera.rotation.set(Math.atan2(y-1.65,distance),Math.PI,0,'YXZ');
+          c.resetCollisionPose?.();
+        }else s.message('Actividad lista en el laboratorio de la pared posterior.');
+        return;
+      }
       if(!room && !s.editor.document.studio?.lobby && !['board','measure','web'].includes(task.tool)){s.open('rooms');return;}
       if(!room && task.tool==='project'){
         if(!task.projectId)return s.message('Este proyecto no está disponible para tu cuenta.');

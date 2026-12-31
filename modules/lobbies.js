@@ -1,5 +1,6 @@
 // Lightweight public projections. Never import a simulation or a private project here.
 import agriculture from './agricultura/lobby.js';
+import health from './salud/lobby.js';
 import food from './alimentos/lobby.js';
 import education from './educacion/lobby.js';
 import arts from './artes/lobby.js';
@@ -11,7 +12,7 @@ export const sharedStations = Object.freeze([
   Object.freeze({id:'web', title:'Monitor web', room:'hall', tool:'web'}),
   Object.freeze({id:'board', title:'Pizarra', room:'hall', tool:'board', feature:'sketch'})
 ]);
-export const lobbies = Object.freeze([arts,tourism,industry,agriculture,food,education].map(profile=>Object.freeze({
+export const lobbies = Object.freeze([arts,tourism,industry,agriculture,food,education,health].map(profile=>Object.freeze({
   ...profile, scene:hallId, activities:Object.freeze(profile.activities.map(item=>Object.freeze({...item})))
 })));
 

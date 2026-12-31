@@ -1,0 +1,112 @@
+[
+  {
+    "id": "heart",
+    "title": "3D Reference Organ for Heart, Female",
+    "credit": "Kristen Browne, Heidi Schlehlein",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "source": "https://lod.humanatlas.io/ref-organ/heart-female/v1.3/",
+    "url": "https://cdn.humanatlas.io/digital-objects/ref-organ/heart-female/v1.3/assets/3d-vh-f-heart.glb",
+    "triangles": 85914,
+    "meshes": 14
+  },
+  {
+    "id": "lung",
+    "title": "3D Reference Organ for Lung, Female",
+    "credit": "Kristen Browne, Heidi Schlehlein",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "source": "https://lod.humanatlas.io/ref-organ/lung-female/v1.4/",
+    "url": "https://cdn.humanatlas.io/digital-objects/ref-organ/lung-female/v1.4/assets/3d-vh-f-lung.glb",
+    "triangles": 61602,
+    "meshes": 56
+  },
+  {
+    "id": "brain",
+    "title": "3D Reference Organ for Brain, Female",
+    "credit": "Kristen Browne, Heidi Schlehlein",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "source": "https://lod.humanatlas.io/ref-organ/brain-female/v1.4/",
+    "url": "https://cdn.humanatlas.io/digital-objects/ref-organ/brain-female/v1.4/assets/3d-allen-f-brain.glb",
+    "triangles": 94261,
+    "meshes": 283
+  },
+  {
+    "id": "kidney",
+    "title": "3D Reference Organ for Kidney, Female, Left",
+    "credit": "Kristen Browne, Heidi Schlehlein",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "source": "https://lod.humanatlas.io/ref-organ/kidney-female-left/v1.3/",
+    "url": "https://cdn.humanatlas.io/digital-objects/ref-organ/kidney-female-left/v1.3/assets/3d-vh-f-kidney-l.glb",
+    "triangles": 73526,
+    "meshes": 26
+  },
+  {
+    "id": "liver",
+    "title": "3D Reference Organ for Liver, Female",
+    "credit": "Kristen Browne, Heidi Schlehlein",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "source": "https://lod.humanatlas.io/ref-organ/liver-female/v1.2/",
+    "url": "https://cdn.humanatlas.io/digital-objects/ref-organ/liver-female/v1.2/assets/3d-vh-f-liver.glb",
+    "triangles": 93303,
+    "meshes": 26
+  },
+  {
+    "id": "pancreas",
+    "title": "3D Reference Organ for Pancreas, Female",
+    "credit": "Kristen Browne, Heidi Schlehlein",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "source": "https://lod.humanatlas.io/ref-organ/pancreas-female/v1.3/",
+    "url": "https://cdn.humanatlas.io/digital-objects/ref-organ/pancreas-female/v1.3/assets/3d-vh-f-pancreas.glb",
+    "triangles": 12894,
+    "meshes": 5
+  },
+  {
+    "id": "spleen",
+    "title": "3D Reference Organ for Spleen, Female",
+    "credit": "Kristen Browne, Heidi Schlehlein",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "source": "https://lod.humanatlas.io/ref-organ/spleen-female/v1.3/",
+    "url": "https://cdn.humanatlas.io/digital-objects/ref-organ/spleen-female/v1.3/assets/3d-vh-f-spleen.glb",
+    "triangles": 8544,
+    "meshes": 5
+  },
+  {
+    "id": "eye",
+    "title": "3D Reference Organ for Eye, Female, Left",
+    "credit": "Kristen Browne, Heidi Schlehlein",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "source": "https://lod.humanatlas.io/ref-organ/eye-female-left/v1.3/",
+    "url": "https://cdn.humanatlas.io/digital-objects/ref-organ/eye-female-left/v1.3/assets/3d-vh-f-eye-l.glb",
+    "triangles": 59989,
+    "meshes": 23
+  },
+  {
+    "id": "small-intestine",
+    "title": "3D Reference Organ for Small Intestine, Female",
+    "credit": "Kristen Browne, Heidi Schlehlein",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "source": "https://lod.humanatlas.io/ref-organ/small-intestine-female/v1.2/",
+    "url": "https://cdn.humanatlas.io/digital-objects/ref-organ/small-intestine-female/v1.2/assets/3d-vh-f-small-intestine.glb",
+    "triangles": 43752,
+    "meshes": 9
+  },
+  {
+    "id": "large-intestine",
+    "title": "3D Reference Organ for Large Intestine, Female",
+    "credit": "Kristen Browne, Heidi Schlehlein",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "source": "https://lod.humanatlas.io/ref-organ/large-intestine-female/v1.3/",
+    "url": "https://cdn.humanatlas.io/digital-objects/ref-organ/large-intestine-female/v1.3/assets/3d-sbu-f-large-intestine.glb",
+    "triangles": 20421,
+    "meshes": 10
+  },
+  {
+    "id": "trachea",
+    "title": "3D Reference Organ for Trachea, Female",
+    "credit": "Kristen Browne, Heidi Schlehlein",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "source": "https://lod.humanatlas.io/ref-organ/trachea-female/v1.1/",
+    "url": "https://cdn.humanatlas.io/digital-objects/ref-organ/trachea-female/v1.1/assets/3d-vh-f-trachea.glb",
+    "triangles": 27720,
+    "meshes": 3
+  }
+]

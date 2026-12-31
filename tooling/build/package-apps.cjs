@@ -206,6 +206,10 @@ function makePlan(root, application, compilation, fresh = false) {
   }
   add('index.html', 'apps/' + application + '/index.html');
   if (application === 'workspace' || application === 'public-viewer') {
+    if (safePath(root,'modules/salud/projects/catalog.json',false)){
+      for(const asset of require('../../modules/salud/public-assets.cjs'))add(asset,asset);
+      add('covers/salud.jpg','modules/salud/cover.jpg');
+    }
     // Publish license and provenance at the existing URLs from their owner.
     const pilot = 'modules/logistica-industrial/functions/robots/assets/reference-pilot/';
     if (safePath(root, pilot + 'LICENSE', false)) {
@@ -259,7 +263,7 @@ function makePlan(root, application, compilation, fresh = false) {
       const image='modules/turismo/projects/museo/'+stop.slug+'.webp';
       add('covers/museo-'+stop.slug+'.webp',image);
     }
-    const lobbies={industria:'logistica-industrial',artes:'artes',turismo:'turismo',alimentos:'alimentos',educacion:'educacion',agropecuaria:'agricultura'};
+    const lobbies={industria:'logistica-industrial',artes:'artes',turismo:'turismo',alimentos:'alimentos',educacion:'educacion',salud:'salud',agropecuaria:'agricultura'};
     for(const [id,folder] of Object.entries(lobbies)){
       const image='modules/'+folder+'/lobby.webp';
       if(safePath(root,image,false))add('covers/lobby-'+id+'.webp',image);

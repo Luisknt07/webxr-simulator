@@ -19,7 +19,7 @@ async function run({baseline=false}={}){
   if(!baseline)await b.until(()=>b.call(()=>[...document.querySelectorAll('.welcome-demos article')].filter(card=>{
     const img=card.querySelector('img'),id=card.dataset.sector;
     return img?.naturalWidth>0 && new URL(img.src).pathname.endsWith('/'+(id==='industria'?'cover':'covers/'+id)+'.jpg') && new URL(img.src).searchParams.has('v');
-  }).length===6),'Each module must load its own preview.');
+  }).length===7),'Each module must load its own preview.');
   for(const [width,height]of [[2560,1380],[1920,1080],[1440,900],[1366,768],[1280,720],[1024,768],[768,1024],[650,900],[390,844],[360,640],[320,568],[844,390],[568,320]]){
    await b.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:width<1000});await b.evaluate('scrollTo(0,0)');
    const layout=await b.call(()=>{
@@ -31,7 +31,7 @@ async function run({baseline=false}={}){
    });layout.mode=mode;report.layouts.push(layout);
    if([2560,1920,1440,1366,390,320,844].includes(width)){const file=path.join(OUT,(baseline?'before-':mode==='static'?'static-':'home-')+width+'.png'),png=await b.send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});fs.writeFileSync(file,Buffer.from(png.data,'base64'));report.screenshots.push(file);}
    if(!baseline){assert(layout.scrollWidth<=width+1,'Horizontal page overflow '+width);assert.deepEqual(layout.clipped,[],'Clipped home content '+width);assert(!layout.headerOverlap,'Header actions overlap the brand '+width);assert.equal(layout.canvases,0);assert(layout.heroTop>=layout.headerBottom-1,'The home content must start below the header.');if(width>=1000&&height>=700)assert(layout.scrollHeight<=height+1,'The desktop home must fit vertically '+width);
-    for(const selector of ["#explore-industria","#explore-artes","#explore-turismo","#explore-agropecuaria","#explore-alimentos","#explore-educacion"]){
+    for(const selector of ["#explore-industria","#explore-artes","#explore-turismo","#explore-agropecuaria","#explore-alimentos","#explore-educacion","#explore-salud"]){
      const card=layout.rows.find(row=>row.selector===selector);
      assert(card.width>=200&&card.height>=150&&card.y>=layout.headerBottom&&card.bottom<=layout.scrollHeight,selector+' unreachable at '+width);
      if(width>=1000&&height>=700)assert(card.bottom<=height);

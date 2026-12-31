@@ -1,0 +1,11 @@
+{
+  "sector": "sector.health",
+  "name": "Salud y medicina",
+  "lobby": "salud",
+  "summary": "Anatomía 3D, cirugía y enfermería",
+  "tools": [
+    "anatomy"
+  ],
+  "scenes": [],
+  "template": "demo/project.json"
+}

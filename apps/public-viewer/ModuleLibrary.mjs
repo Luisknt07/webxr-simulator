@@ -21,7 +21,12 @@ export function moduleLibrary(profile, {scenes=[],user,sceneFeatures}, studies=[
       levels.push({id:item.id,title:item.title,detail:item.detail,src,activity:item});
     }
   }
+  if(profile.id==='salud'){
+    for(const activity of profile.activities)levels.push({id:activity.id,title:activity.title,detail:activity.detail,
+      src:'modules/salud/assets/'+activity.id+'.webp',activity});
+  }
   const projects={
+    salud:['clinical','Laboratorio de salud'],
     artes:['atelier','Taller de artes'],turismo:['tour360','Turismo y patrimonio'],
     industria:['operations','Centro de operaciones'],agropecuaria:['farm','Taller agropecuario'],
     alimentos:['food','Control de alimentos'],educacion:['classroom','Aula interactiva']

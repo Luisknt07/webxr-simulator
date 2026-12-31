@@ -116,6 +116,43 @@ export function interior(root,profile,consoleFace,mounts,model){
       block(dx+w*.245,y+h*.66,dz+d/2,w*.24,h*.3,.004,light);
       for(let n=0;n<6;n++)block(dx+w*(.16+n*.031),y+h*.66,dz+d/2+.003,.003,h*.23,.002,base);
     }
+    if(profile.id==='salud'){
+      const ivory=linear('#f5f5eb'),teal=linear('#33cbb9'),metal=linear('#8aaebc');
+      if(i===0){
+        // Teaching model of a pair of lungs and the tracheal bifurcation.
+        round(x,z,1.045,.21,.21,.036,base);
+        round(x,z,1.17,.013,.013,.24,metal);
+        for(const side of [-1,1]){
+          batch(new THREE.SphereBufferGeometry(1,28,22).scale(.1,.194,.117),
+            x+side*.12,1.28,z,linear(side<0?'#c55b63':'#ec8779'),new THREE.Euler(0,0,side*.19));
+          box(x+.065*side,1.34,z+.105,.033,.196,.029,ivory,new THREE.Euler(0,0,side*.785));
+        }
+        for(let t=0;t<9;t++)round(x,z+.105,1.408+t*.018,.023,.023,.016,ivory);
+      }else if(i===1){
+        // Surgical luminaire on an articulated column.
+        round(x,z,1.05,.215,.20,.043,ivory);
+        round(x,z-.14,1.298,.022,.022,.475,metal);
+        block(0,.522,-.054,.052,.046,.21,teal);
+        for(const [r,d,c] of [[.237,0,ivory],[.212,.045,base],[.039,.09,teal]]){
+          batch(new THREE.CylinderBufferGeometry(r,r,.055,40),x,1.38,z+d,c,new THREE.Euler(1.25,0,0));
+        }
+        for(let j=0;j<9;j++){
+          const a=j*Math.PI*2/9;
+          batch(new THREE.SphereBufferGeometry(.044,14,9),x+.15*Math.cos(a),1.40+.143*Math.sin(a),z+.082-.047*Math.sin(a),light,null,true);
+        }
+      }else{
+        // Bedside monitor with a recessed display and physical controls.
+        block(0,.18,0,.51,.35,.194,ivory);block(-.045,.18,.10,.385,.288,.019,base);
+        for(const t of [0,1,2])block(.194,.10+t*.064,.105,.04,.037,.02,t===0?teal:metal);
+        for(let t=0;t<76;t++){
+          const k=t%38,dy=k<10||k>24?0:k<15?(k-10)*.005:k<19?.025-(k-15)*.02:k<21?-.055+(k-19)*.074:.093-(k-21)*.023;
+          block(-.211+t*.0044,.17+dy,.115,.005,.012+([19,20,21].includes(k)?.066:0),.005,teal);
+        }
+        for(const dx of [-.12,.12])block(dx,.381,0,.025,.07,.044,metal);
+        block(0,.421,0,.264,.026,.044,metal);
+      }
+      return;
+    }
     if(profile.id==='egipto'){
       const stone=linear('#eecda2'),grain=linear('#b78660'),gold=linear('#ffd478');
       const pyramid=(x0,y,z0,r,t,h,c)=>batch(new THREE.CylinderBufferGeometry(t,r,h,4),

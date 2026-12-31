@@ -87,7 +87,7 @@ async function run(){
         assert(await b.evaluate('!document.querySelector("[data-level=angel]").disabled'));
         await click('#level-picker header button');
         console.log('Studio · Superadministrador y progreso de misiones OK');
-        for(const [id,sector,base] of [['artes','sector.arts','lobby'],['industria','sector.logistics-industrial','empty']]){
+        for(const [id,sector,base] of [['salud','sector.health','lobby'],['artes','sector.arts','lobby'],['industria','sector.logistics-industrial','empty']]){
           await visit(id);
           await wait('document.querySelector("#projects-status").textContent===""');
           if(id==='industria'){
@@ -103,7 +103,15 @@ async function run(){
           await visit(id);
           await wait('!!document.querySelector("#library-cards a.project-card")');
           assert(await b.call(project=>document.querySelector('[data-category="Mis proyectos"] a.project-card').href.endsWith('?project='+project),saved.id));
-          if(base==='lobby'){
+          if(id==='salud'){
+            await click('[data-category="Mis proyectos"] a.project-card');
+            await wait('window.context?.studio?.meeting?.profile?.id==="salud"');
+            await b.evaluate('context.studio.meeting.visit("cirugia")');
+            await wait('context.editorRoots.hall.getObjectByName("Laboratorio de salud")?.children[1]?.children[0]?.name==="Colon ascendente"');
+            assert.equal(await b.evaluate('context.studio.meeting.portals.lab.track'),'cirugia');
+            assert.equal(await b.evaluate('document.querySelector(".studio-brand small").textContent'),'Salud y medicina');
+            await b.screenshot('salud-studio');
+          }else if(base==='lobby'){
             await click('[data-category="Mis proyectos"] a.project-card');
             await wait('window.context?.studio?.meeting?.profile?.id==="artes"');
             assert(await b.evaluate('context.editorRoots.hall.getObjectByName("Estaciones del módulo").children.length>0'));
@@ -132,7 +140,7 @@ async function run(){
       }else{
         await b.send('Page.navigate',{url:url+'#inicio'});
         await wait('!!window.smartTwinGallery && !document.getElementById("welcome").hidden');
-        for(const module of ['industria','artes','turismo','agropecuaria','alimentos','educacion']){
+        for(const module of ['industria','artes','turismo','agropecuaria','alimentos','educacion','salud']){
           await click('#explore-'+module);
           await wait('!document.getElementById("module-home").hidden && document.getElementById("module-photo").naturalWidth>0');
           assert(await b.call(id=>location.hash==='#proyectos/'+id && !window.smartTwinViewer && document.querySelector('#library-cards').firstElementChild.querySelector('.is-template')!==null && !document.querySelector('[data-project="medicion"],[data-project="web"],[data-project="board"],[data-project="angel"]'),module));
@@ -285,8 +293,10 @@ async function run(){
           await visit('artes');
           await submit('Prueba '+base,base,previous);
           await wait('window.smartTwinViewer?.getStats().moduleId==="artes" && smartTwinViewer.getStats().primaryRenders>=8');
-          const info=await b.call(()=>{const c=smartTwinViewer.context;return {count:c.editorRoots.hall.getObjectByName('Estaciones del módulo').children.length,key:c.workshop.key(),url:location.hash};});
-          assert.equal(!!info.count,base==='lobby');
+          const info=await b.call(()=>{const c=smartTwinViewer.context;return {objects:c.editorRoots.hall.getObjectByName('Estaciones del módulo').children.map(node=>node.name),key:c.workshop.key(),url:location.hash};});
+          // A blank project covers the original mural but has no interactive stations.
+          if(base==='empty')assert.deepEqual(info.objects,['Revestimiento posterior']);
+          else assert.ok(info.objects.includes('Acceso · Prueba empty'));
           assert(info.key.includes(info.url.split('/').pop()));
           await b.screenshot('module-projects-'+base);
           if(base==='empty'){
@@ -295,7 +305,6 @@ async function run(){
             await wait('smartTwinViewer.context.workshop.mode==="draw"');
           }
           if(base==='lobby'){
-            assert(await b.evaluate('!!smartTwinViewer.context.editorRoots.hall.getObjectByName("Acceso · Prueba empty")'));
             await b.evaluate('smartTwinViewer.context.hallModules.visit("project-0")');
             await wait('window.smartTwinViewer?.context.lobbyCopy?.id==="'+previous+'"');
             await b.evaluate('history.back()');

@@ -773,7 +773,7 @@ async function run() {
       report.welcome.entries = await b.call(() => Array.from(document.querySelectorAll('.module-entry')).map(element => ({id:element.id, label:element.querySelector('strong')?.textContent,
         icon:!!element.querySelector('svg'), width:element.getBoundingClientRect().width, height:element.getBoundingClientRect().height})));
       assert.equal(report.welcome.screen,'welcome');assert.equal(report.welcome.canvas,0);assert.equal(report.welcome.galleryHidden,true);assert.equal(report.welcome.loadingHidden,true);assert(report.welcome.title.includes('módulos'));
-      assert.deepEqual(report.welcome.entries.map(value => value.id), ['explore-industria','explore-artes','explore-turismo','explore-agropecuaria','explore-alimentos','explore-educacion']);
+      assert.deepEqual(report.welcome.entries.map(value => value.id), ['explore-industria','explore-artes','explore-turismo','explore-agropecuaria','explore-alimentos','explore-educacion','explore-salud']);
       assert.deepEqual(report.welcome.entries.slice(0,2).map(value => value.label), ['Industria y logística','Artes']);
       assert(report.welcome.entries.every(value => value.icon && value.width >= 44 && value.height >= 44), 'Each entry needs an icon and a usable hit area.');
       assert(!fixture.requests.some(value=>/projects\/.*\.json$/.test(value.path)),'The welcome screen must not load a 3D scene.');await b.screenshot('public-welcome-desktop');

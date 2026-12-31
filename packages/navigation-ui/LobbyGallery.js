@@ -225,7 +225,7 @@ export function lobbyGallery(root,profile,publicView,bind,showRear,meet){
       }else{
         row.forEach((item,i)=>photo(item,i,1.30,2.25,[-1.207-(i-(row.length-1)/2)*1.48,1.53,6.56,Math.PI]));
       }
-    }else if(meet)bind(gathering(root,profile),'meet');
+    }else if(meet && profile.id!=='salud')bind(gathering(root,profile),'meet');
   }
   const side=gallery?.side||[],dx=profile.museum?0:eastExtension;
   if(side.length && gallery.sideTitle){

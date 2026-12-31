@@ -1,0 +1,31 @@
+{
+  "format": "smarttwin.project",
+  "version": 1,
+  "worldId": "world.health-demo",
+  "modules": [
+    {
+      "id": "sector.health",
+      "version": "1.0.0",
+      "functions": [
+        "health.anatomy"
+      ]
+    }
+  ],
+  "entities": [
+    {
+      "id": "atlas",
+      "components": [
+        {
+          "functionId": "health.anatomy",
+          "functionVersion": "1.0.0",
+          "type": "health.anatomy:settings",
+          "schemaVersion": 1,
+          "data": {
+            "label": "Atlas anatómico",
+            "enabled": true
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -212,6 +212,12 @@ export function mountHallModules(browser,options){
       if(!item)return;
       if(ctx.vrMode && (item.screenOnly||item.tool==='egypt'))return notice('Sal de la sesión de realidad virtual y abre esta visita en el navegador.');
       reset();
+      if(item.tool==='health' && portals.lab){
+        portals.lab.open(id);
+        await go(0,portals.lab.viewpoint());
+        activity=item;
+        return;
+      }
       if(item.tool==='egypt'){
         tour=openVisit(ctx,visits(),id);
         return;
@@ -320,11 +326,17 @@ export function mountHallModules(browser,options){
   const api={
     get project(){return project;},
     allows:id=>canVisit(project,id),
-    get profile(){return profile;},get activity(){return activity;},
+    get profile(){return profile;},get activity(){
+      if(activity?.tool==='health')return entries().find(item=>item.id===portals.lab?.track) || activity;
+      return activity;
+    },
+    get studyView(){return activity?.tool==='health'?portals.lab?.viewpoint():undefined;},
     select,visit,update,
     label(mesh){
       const id=portals.destination(mesh);
       if(id?.startsWith('sample-'))return 'Ver ficha · '+profile.exhibits[Number(id.slice(7))][0];
+      if(id==='health-panel')return 'Laboratorio de salud';
+      if(id==='health-part')return 'Explorar estructura';
       if(id==='guide')return 'Guía de estaciones';
       if(id==='sit'||id?.startsWith('seat-'))return ctx.lobbyMeeting?.team?'Ver pantalla':'Sentarme a la mesa';
       return id==='meet'?'Sala grupal':entries().find(row=>row.id===id)?.title||'Entrar';

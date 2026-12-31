@@ -916,11 +916,11 @@ export async function startDemo({configuration,snapshot,notice,onBrowser,openEdi
     listen(overview,'click',()=>go(0));
     let uiElapsed = 0;
     let centerXR = false;
-    ctx.beforeXRInput = () => {if (centerXR) {centerXR = false;pose(ctx.room);}};
+    ctx.beforeXRInput = () => {if (centerXR) {centerXR = false;pose(ctx.room,modules.studyView);}};
     browser.mountXR(byId('xr-action'), {className:'viewer-xr-button',spawn:[entry[0][0],0,entry[0][1]],
       buttonOptions:{enterLabel:'Realidad virtual',exitLabel:'Salir de RV',retryLabel:'Reintentar RV',unavailableLabel:'Realidad virtual'},
       onUnavailable:(details,button)=>help.open(details,button),
-      afterChange:active=>{document.body.classList.toggle('immersive',active);centerXR = active;if(!active)pose(ctx.room);}});
+      afterChange:active=>{document.body.classList.toggle('immersive',active);centerXR = active;if(!active)pose(ctx.room,modules.studyView);}});
     browser.setFrameHandler({suspended:()=>!!scan,renderScene:()=>photos.scene,before({delta}){
       if (stopped) return;
       if (loading) {ctx.panoramaTour.tick();return;}

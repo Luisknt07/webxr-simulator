@@ -388,3 +388,18 @@ body:not(.scene-active) .study-back,body:is(.immersive,.look-locked) .study-back
 @media(max-width:620px){
  .lobby-nav:has(.egypt-levels:not([hidden]))>button[aria-expanded]{max-width:58vw;overflow:hidden;text-overflow:ellipsis}
 }
+
+/* Seven modules share two rows on desktop. The last row keeps equal widths. */
+@media(min-width:951px){
+  .welcome-demos[data-count="7"]{grid-template-columns:repeat(12,minmax(0,1fr))}
+  .welcome-demos[data-count="7"] article{grid-column:span 3}
+  .welcome-demos[data-count="7"] article:nth-child(n+5){grid-column:span 4}
+}
+@media(min-width:951px) and (max-width:1260px){
+  .welcome-demos[data-count="7"] .module-entry strong{font-size:18px}
+  .welcome-demos[data-count="7"] .module-entry span{font-size:12px}
+  .welcome-demos[data-count="7"] .module-entry .sector-arrow{width:28px;height:28px}
+}
+@media(min-width:601px) and (max-width:950px){
+  .welcome-demos[data-count="7"] article:last-child{grid-column:1/-1}
+}

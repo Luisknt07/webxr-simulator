@@ -10,6 +10,7 @@ const {PUBLIC_DEMO_IDS:mainDemos,PUBLIC_DEMO}=require('../../projects/smarttwin/
 const studies=require('../../modules/logistica-industrial/projects/public-studies.cjs');
 const PUBLIC_DEMO_IDS=[...mainDemos,...studies];
 const SCENE=PUBLIC_DEMO_IDS[0],FILES=['index.html','viewer.js','demo-scene.js','industrial-area-light-data.js','viewer.css','welcome.css','config.js','cover.jpg','covers/artes.jpg','covers/agropecuaria.jpg','covers/alimentos.jpg','covers/educacion.jpg','covers/turismo.jpg','projects/smarttwin/scenes/catalog.json'];
+FILES.push('covers/salud.jpg',...require('../../modules/salud/public-assets.cjs'));
 const egypt=require('../../modules/turismo/projects/egipto/catalog.mjs');
 FILES.push(egypt.cover,...egypt.visits.map(v=>v.preview));
 for(const stop of require('../../packages/museography/catalog.mjs').stops)FILES.push('covers/museo-'+stop.slug+'.webp');
@@ -40,7 +41,7 @@ const CAD_NOTES=[
  'modules/logistica-industrial/assets/robot-pilot/NOTICE.txt',
  'modules/logistica-industrial/assets/robot-pilot/provenance.json'
 ];
-for(const id of ['industria','artes','turismo','alimentos','educacion','agropecuaria'])FILES.push('covers/lobby-'+id+'.webp');
+for(const id of ['industria','artes','turismo','alimentos','educacion','salud','agropecuaria'])FILES.push('covers/lobby-'+id+'.webp');
 FILES.push(...STUDY_FILES,...CAD_NOTES,'covers/industria.webp','covers/artes.png','covers/artes-paisaje.png');
 const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
 function verifyPublic(options={}){

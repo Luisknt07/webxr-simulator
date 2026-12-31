@@ -85,7 +85,7 @@ async function run(){
       await wait('!!window.smartTwinGallery');
       // Activity shortcuts belong to one sector and need neither an account
       // nor a renderer to display the choices.
-      for(const id of ['industria','artes','turismo','agropecuaria','alimentos','educacion']){
+      for(const id of ['industria','artes','turismo','agropecuaria','alimentos','educacion','salud']){
         await ui('[data-sector="'+id+'"] .sector-more');
         const menu=await b.call(()=>({
           actions:[...document.querySelectorAll('#sector-options [id^=explore-]')].filter(el=>el.getClientRects().length).map(el=>el.id),
@@ -137,7 +137,7 @@ async function run(){
           return show('paintings')===showArt && show('graffiti')===showArt && !show('xylophone') &&
             !show('xylostick-left')&&!show('xylostick-right')&&!show('foxr')&&
             !!show('Revestimiento posterior')===!showArt &&
-            c.raycontrol.states['module-portals'].colliderMesh.some(m=>m.name==='Acceso a sala grupal')===(!showArt && module!=='turismo') &&
+            c.raycontrol.states['module-portals'].colliderMesh.some(m=>m.name==='Acceso a sala grupal')===(!showArt && module!=='turismo' && module!=='salud') &&
             c.raycontrol.states['module-portals'].colliderMesh.filter(m=>m.userData.portalId).length===(module==='turismo'?3:doors) &&
             !!show('Punto de encuentro')&&!states.some(k=>['doors','panoballs'].includes(k))&&
             !!show('Guía · '+c.hallModules.profile.heading)&&
@@ -325,7 +325,7 @@ async function run(){
       await ui('.st-scan .scan-close');
       await wait('!document.querySelector(".st-scan") && !smartTwinViewer.context.publicDialogOpen');
       await b.evaluate('smartTwinViewer.context.hallModules.select("turismo")');await delay(500);
-      for(const name of ['agropecuaria','alimentos','educacion']){
+      for(const name of ['agropecuaria','alimentos','educacion','salud']){
         await choose(name);await checkHall(name,false);
         assert(await b.evaluate('smartTwinViewer.context.editorRoots.hall.getObjectByName("Información · "+smartTwinViewer.context.hallModules.profile.heading).visible'));
       }
@@ -386,7 +386,7 @@ async function run(){
       assert(await b.evaluate('!smartTwinViewer.getStats().moduleId && smartTwinViewer.context.editorRoots.hall.getObjectByName("paintings").visible && smartTwinViewer.context.editorRoots.hall.getObjectByName("xylophone").visible && smartTwinViewer.context.editorRoots.hall.getObjectByName("Portal panorámico 1").visible'));
     }).catch(err=>{console.error(report.exceptions.slice(-2),report.consoleErrors.slice(-2),report.pageText?.slice(-400));throw err;});
     assert.deepEqual(report.exceptions,[]);
-    console.log('OK · Seis módulos y vuelta a Hello');
+    console.log('OK · Siete módulos y vuelta a Hello');
   }finally{await fixture.close();}
 }
 if(require.main===module)run().catch(error=>{console.error(error.stack);process.exitCode=1;});
