@@ -303,7 +303,9 @@ export default class WorkshopView{
    node.traverse(child => Object.assign(child.userData, {editorWorkshopSurface: true, editorVisualOwnerId: owner.userData.editorId}));
   }
   owner.updateWorldMatrix(true, false);
-  if (entry.surface === surface && entry.ownerMatrix.equals(owner.matrixWorld)) return;
+  const mount=this.workshop.lobbyMounts?.get(owner.userData.editorId);
+  if (entry.surface === surface && entry.lobbyMount===mount && entry.ownerMatrix.equals(owner.matrixWorld)) return;
+  entry.lobbyMount=mount;
   entry.surface = surface;
   entry.ownerMatrix = (entry.ownerMatrix || new THREE.Matrix4()).copy(owner.matrixWorld);
   const position = new THREE.Vector3(), rotation = new THREE.Quaternion(), scale = new THREE.Vector3();
@@ -312,7 +314,15 @@ export default class WorkshopView{
   position.add(new THREE.Vector3(config.offsetX, config.offsetY, config.offsetZ).applyQuaternion(rotation));
   rotation.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(config.pitch * Math.PI / 180, config.yaw * Math.PI / 180, 0, 'YXZ')));
   if (!scaleWithOwner) scale.set(1, 1, 1);
-  scale.multiplyScalar(config.width / surfaces.kinds[entry.item.kind].width);
+  let width=config.width;
+  if(mount){
+   const original=mount.original;
+   const aligned=original.position.every((v,i)=>Math.abs(position.getComponent(i)-v)<.001) &&
+    Math.abs(rotation.dot(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),original.yaw)))>.99999 &&
+    Math.abs(scale.x-1)<.001 && Math.abs(width-original.behavior.width)<.001;
+   if(aligned){position.fromArray(mount.position);width=mount.width;}
+  }
+  scale.multiplyScalar(width / surfaces.kinds[entry.item.kind].width);
   // Compensate for wall/equipment size while keeping the panel attached to its actor.
   node.matrix.compose(position, rotation, scale).premultiply(new THREE.Matrix4().getInverse(owner.matrixWorld));
   node.matrixWorldNeedsUpdate = true;

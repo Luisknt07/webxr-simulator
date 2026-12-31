@@ -1,3 +1,4 @@
+import gallery from '../../../packages/project-model/shared/original-gallery.cjs';
 import {groupRooms} from '../../../packages/museography/catalog.mjs';
 import {museumVisit} from '../../../packages/museography/MuseumVisit.js';
 import {hallId,lobbyFor,destinations,stationSlots,projectSlots} from '../../../modules/lobbies.js';
@@ -115,7 +116,14 @@ export default class SharedLobby {
       this.key=key;this.profile=profile;
       const features={...ctx.sceneFeatures,sketch:w.sketchEnabled,meter:w.meterEnabled};
       this.slots=individual && profile.id!=='turismo'?stationSlots(profile,features):meetingStations(profile,features);
-      this.portals=mountLobbyPortals(ctx,id=>this.visit(id),()=>this.studio.open('rooms'));
+      // Only align the stock fixtures. Author edits to a screen's transform
+      // or size survive entering, previewing and leaving a shared lobby.
+      const defaults=gallery.workshopStations();
+      this.portals=mountLobbyPortals(ctx,id=>this.visit(id),()=>this.studio.open('rooms'),false,wall=>{
+        w.lobbyMounts=wall?new Map(defaults.filter(s=>wall[s.id]).map(s=>[
+          s.objectId,{...wall[s.id],original:s}
+        ])):null;
+      });
       ctx.meetingModule=profile.id;
       const capabilities=this.studio.client?.capabilities;
       const rooms=guided ? groupRooms(capabilities?.projectLibraries?.turismo,ctx.sceneFeatures?.tour360!==false) : [];

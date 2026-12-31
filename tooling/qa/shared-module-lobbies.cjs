@@ -35,11 +35,16 @@ async function run(){
       return {role:s.room.role,module:c.meetingModule,saved:s.meeting.joined,name:s.room.name,id:s.room.id,code:s.room.code,
        screens:[...s.workshop.view.nodes.values()].filter(e=>e.item.kind==='browser'&&e.node.userData.browserPanel&&e.active)
          .map(e=>[e.item.id,e.item.type]),
+       widths:['browser:custom-museum-web','board:custom-museum-board'].map(id=>{
+         const entry=s.workshop.view.nodes.get('surface:'+id);
+         return Math.round(240*entry.node.getWorldScale(c.camera.position.clone()).x);
+       }),
        paintings:h.getObjectByName('paintings').visible,xylo:h.getObjectByName('xylophone').visible,
        portals:s.meeting.slots.map(a=>a?.id),position:c.cameraRig.position.toArray(),
        reception:h.getObjectByName('Guía · '+s.meeting.profile.heading)?.userData.lobbyPage};
    });
    assert.deepEqual(info.screens,[['surface:browser:custom-museum-web','youtube'],['surface:browser:custom-museum-presentation','presentation']]);
+   assert.deepEqual(info.widths,museum?[203,264]:[418,264]);
    assert.equal(info.module,moduleId);assert.equal(info.saved,moduleId);
    if(museum){
      assert.equal(info.name,'Museo Virtual');
@@ -108,7 +113,7 @@ async function run(){
               const base=h.getObjectByName('Bases de exposición'),eye=c.camera.position.clone();
               const free=(x,z)=>c.collisionWorld.canOccupyCapsule(eye.set(x,1.67,z),{radius:.25,height:1.65,eyeHeight:1.65});
               return {unique:new Set(ids).size,post:base?.visible,seat:c.studio.room.meeting.indices[c.studio.client.user.id],
-                free:free(1.697,-2.58),through:free(.1,-.85),format:c.lobbyMeeting.layout.format};
+                free:free(1.697,-2.58)&&free(-4.86,3.84),through:free(.1,-.85),format:c.lobbyMeeting.layout.format};
             });
             console.log('Conferencia',status);
             assert.deepEqual(status,{unique:10,post:false,seat:b===host?0:2,free:true,through:false,format:'table'});
@@ -180,7 +185,8 @@ async function run(){
         const restored=await host.call(()=>{
           const h=context.editorRoots.hall;
           return h.getObjectByName('Bases de exposición').visible&&
-            !context.collisionWorld.canOccupyCapsule(context.camera.position.clone().set(1.697,1.67,-2.58),{radius:.25,height:1.65,eyeHeight:1.65});
+            context.collisionWorld.canOccupyCapsule(context.camera.position.clone().set(1.697,1.67,-2.58),{radius:.25,height:1.65,eyeHeight:1.65})&&
+            !context.collisionWorld.canOccupyCapsule(context.camera.position.clone().set(-4.86,1.67,3.84),{radius:.25,height:1.65,eyeHeight:1.65});
         });
         assert(restored,'La exposición debe recuperar su geometría y sus colisiones');
       }

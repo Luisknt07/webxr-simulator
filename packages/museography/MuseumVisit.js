@@ -152,7 +152,7 @@ export function museumVisit(ctx,options){
       const preview=r=>'covers/museo-'+r.slug+'.webp';
       const gallery={order:rooms.map(r=>r.id),side:[],rearTitle:'Salas del museo',
         rear:remaining.map(r=>({id:r.id,title:r.title,preview:preview(r)}))};
-      portals.set({museum:true,gallery,heading:target.title,welcome:target.text,inspect:()=>{
+      portals.set({museum:true,reception:id==='lobby',gallery,heading:target.title,welcome:target.text,inspect:()=>{
         if(ctx.vrMode){speak();return;}
         ctx.desktopLook?.unlock();ctx.input?.reset();opened=true;compact=false;quiz=false;paint();
       },instruments:id==='lobby'||id==='museo-pinturas',accent:'#edbe80',stations:[],guide:{}},doors.map(door=>door && {...door,preview:preview(museumStop(door.id))}));

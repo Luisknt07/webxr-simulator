@@ -101,6 +101,7 @@ async function run(){
             && guides.some(o=>o.position.x-.56>5.22 && o.position.z>6.5);
         }));
         if(stop.slug==='recepcion'){
+          assert(await b.evaluate('!!smartTwinViewer.context.editorRoots.hall.getObjectByName("Marco · sala de vídeo") && !!smartTwinViewer.context.editorRoots.hall.getObjectByName("Taller · pizarra y medición")'));
           const point=await b.call(title=>{
             const c=smartTwinViewer.context,root=c.editorRoots.hall;
             const card=root.getObjectByName('Información · '+title);

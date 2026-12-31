@@ -57,12 +57,6 @@ export function egyptHall(items){
   const side=items.filter(v=>!monuments.has(v.id));
   const profile={id:'egipto',heading:'Egipto monumental',subtitle:'Del valle del Nilo a las salas de El Cairo',
     accent:'#ffc36b',mural:cover,stations:slots.map(s=>s?.id),guide:{},
-    // A larger 16:9 screen fits the former portal bay. Keep the board's
-    // calibrated bench on its left, clear of the presentation screen.
-    studioWall:{
-      web:{position:[-1.37,1.99,-7.01],width:4.18},
-      board:{position:[-3.995,1.65,-5.62],width:2.64}
-    },
     gallery:{rear,side,order:items.map(v=>v.id),wideRear:true,
       rearTitle:'Monumentos y tumbas',sideTitle:'Arte y arquitectura'},
     models:[slots[0],slots[2],slots[1]],

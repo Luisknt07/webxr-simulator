@@ -71,6 +71,10 @@ Acércate al atril o selecciona **Guía de estaciones** en el menú del módulo 
 | [Alimentos](https://luisknt07.github.io/webxr-simulator/#demostracion/alimentos) | Proceso | Envases | Lotes |
 | [Educación](https://luisknt07.github.io/webxr-simulator/#demostracion/educacion) | Aula | Laboratorio | Exposición |
 
+Para localizar las tres muestras, abre el menú del proyecto y selecciona **Ver expositores**. La cámara encuadra la fila junto a la pared, también desde el menú del visor de realidad virtual. La fila cambia de lado cuando una puerta ocupa ese espacio. Pulsa una maqueta o una esfera para abrir su actividad y usa **+** para consultar la ficha.
+
+Frente a la entrada está la **Sala de vídeo**. La pantalla aprovecha el ancho libre junto a la puerta. A la izquierda, la pared del taller reúne **Pizarra** y **Medición**. Desde la pizarra puedes elegir **Diapositivas**, **Web** o **Compartir**. El monitor de la mesa de trabajo permite proyectar una pantalla al grupo.
+
 En Industria, pulsa la maqueta de carga para entrar en la bodega o usa el portal junto al monitor. En Artes puedes estudiar los cuadros con la lupa y practicar en el muro de aerosol. En Turismo, gira hacia la pared trasera para entrar en los recorridos de Edificio, Kirkland y Atelier. Cuando el lobby carece de mural y de visitas adicionales, esa pared ofrece un acceso a **Sala grupal**.
 
 ### Galerías de Turismo
@@ -87,7 +91,7 @@ En el retrato, activa **Guías** para practicar proporciones y sombras. Los lien
 
 ## Punto de encuentro
 
-En la instalación de Studio con servidor, acércate a la pared izquierda para que aparezca el monitor **Punto de encuentro**, o selecciona **Sala grupal** desde la bienvenida. Inicia sesión y configura tu avatar. Elige **Crear sala con este escenario** y comparte la invitación con el grupo. Quien entra por código recibe el módulo del anfitrión. Las entradas se reparten en el espacio libre frente a los pedestales. Cada participante puede consultar las fichas a su ritmo.
+En la instalación de Studio con servidor, acércate a la pared izquierda para que aparezca el monitor **Punto de encuentro**, o selecciona **Sala grupal** desde la bienvenida. Inicia sesión y configura tu avatar. Elige **Crear sala con este escenario** y comparte la invitación con el grupo. Quien entra por código recibe el módulo del anfitrión. Las entradas se reparten en la zona central. Al coincidir dos personas se retiran las muestras laterales y sus colisiones para la reunión. Cada participante puede consultar las fichas a su ritmo.
 
 Cada sesión comparte un escenario. El modo grupal adapta las estaciones para mantener a todos en él.
 

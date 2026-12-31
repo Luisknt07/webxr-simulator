@@ -44,13 +44,30 @@ async function run(){
         if(!r.width||!button.contains(document.elementFromPoint(x,y)))throw Error('Control oculto '+s+' '+JSON.stringify({x,y,intercepting:document.elementFromPoint(x,y)?.outerHTML.slice(0,140)}));
         return [x,y];
       },selector));
-      const portal=async id=>click(await b.call(key=>{
-        const c=smartTwinViewer.context;
-        const panel=c.raycontrol.states['module-portals'].colliderMesh.find(o=>o.userData.destination===key);
-        if(!panel?.visible||!panel.isMesh||!panel.material.uniforms?.tex||panel.userData.panoId==null)throw Error('Falta esfera nativa '+key);
-        const p=panel.getWorldPosition(c.camera.position.clone()).project(c.camera);
-        return [(p.x+1)*innerWidth/2,(1-p.y)*innerHeight/2];
-      },id));
+      const faceRow=async name=>{
+        await ui('.lobby-nav>button:nth-child(2)');
+        await ui('.lobby-choices [data-guide="exhibits"]');
+        await delay(350);
+        assert(await b.call(()=>{
+          const c=smartTwinViewer.context;
+          const row=c.editorRoots.hall.getObjectByName('Estaciones del módulo').children.filter(m=>m.name==='Colisión · Expositor');
+          return row.length===3&&row.every(m=>{
+            const p=m.position.clone();p.y=1.45;p.project(c.camera);
+            return Math.abs(p.x)<.93&&Math.abs(p.y)<.93&&p.z<1;
+          });
+        }),'El menú debe encuadrar las tres muestras');
+        if(name)await b.screenshot(name);
+      };
+      const portal=async id=>{
+        await faceRow('muestras-'+id);
+        await click(await b.call(key=>{
+          const c=smartTwinViewer.context;
+          const panel=c.raycontrol.states['module-portals'].colliderMesh.find(o=>o.userData.destination===key);
+          if(!panel?.visible||!panel.isMesh||!panel.material.uniforms?.tex||panel.userData.panoId==null)throw Error('Falta esfera nativa '+key);
+          const p=panel.getWorldPosition(c.camera.position.clone()).project(c.camera);
+          return [(p.x+1)*innerWidth/2,(1-p.y)*innerHeight/2];
+        },id));
+      };
       const back=async()=>{
         // Activity state changes before the camera transition reveals the return control.
         await wait('document.querySelector(".lobby-nav>button:first-child")?.getBoundingClientRect().width>0');
@@ -142,7 +159,16 @@ async function run(){
           const cover=c.editorRoots.hall.getObjectByName((['artes','turismo'].includes(profile.id)?'Mural · ':'Ventana · ')+profile.heading);
           const board=c.workshop.view.nodes.get('surface:board:custom-museum-board');
           const chairs=c.raycontrol.states['module-portals'].colliderMesh.filter(o=>o.userData.meetingSeat!=null);
-          return !!c.lobbyMeeting&&chairs.length===4&&!!cover?.material.map.image?.naturalWidth&&board?.deck?.mode==='board';
+          const root=c.editorRoots.hall;
+          const width=entry=>Math.round(240*entry.node.getWorldScale(c.camera.position.clone()).x);
+          const video=c.workshop.view.nodes.get('surface:browser:custom-museum-web');
+          const row=root.getObjectByName('Estaciones del módulo').children.filter(m=>m.name==='Colisión · Expositor');
+          const free=(x,z)=>c.collisionWorld.canOccupyCapsule(c.camera.position.clone().set(x,1.67,z),{radius:.25,height:1.65,eyeHeight:1.65});
+          return row.length===3&&row.every(m=>Math.abs(m.position.x)>4.7&&!free(m.position.x,m.position.z))&&
+            free(-.513,-.97)&&free(1.697,-2.58)&&free(2.107,.291)&&!root.getObjectByName('Pavimento · estaciones')&&
+            !!root.getObjectByName('Taller · pizarra y medición')&&!!root.getObjectByName('Marco · sala de vídeo')&&
+            width(board)===264&&width(video)===(root.getObjectByName('doorC').visible?291:418)&&
+            !!c.lobbyMeeting&&chairs.length===4&&!!cover?.material.map.image?.naturalWidth&&board?.deck?.mode==='board';
         }),'Mural y pizarra de '+id,10000);
         console.log('Mural, pizarra y monitores · '+id);
         await cover(id);
@@ -301,6 +327,14 @@ async function run(){
       }
       await choose('industria');await checkHall('industria',false);
       await b.screenshot('industrial-lobby');
+      await faceRow('industrial-muestras');
+      for(const [x,z,yaw,shot] of [[.62,-3.5,0,'industrial-video'],[-1.12,-4.88,Math.PI/2,'industrial-taller']]){
+        await b.call(([x,z,yaw])=>{
+          const c=smartTwinViewer.context;
+          c.cameraRig.position.set(x,.002,z);c.camera.rotation.set(.08,yaw,0,'YXZ');c.resetCollisionPose();
+        },[x,z,yaw]);
+        await delay(430);await b.screenshot(shot);
+      }
       await b.call(()=>{
         const c=smartTwinViewer.context;
         c.cameraRig.position.set(-1.207,0,2.7);c.camera.rotation.set(0,Math.PI,0);c.resetCollisionPose();

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {exhibitRow,studioWall} from '../../packages/navigation-ui/LobbyLayout.js';
 import {runSectorExample} from '../../apps/sector-demo/index.mjs';
 import {sectorModules} from '../../modules/catalog.js';
 import {stationSlots,destinations,lobbies,lobbyFor,hallId} from '../../modules/lobbies.js';
@@ -134,5 +135,36 @@ test('physical doors and plinths keep their destinations across feature changes'
       assert.ok(item.guide[id] && item.guide[id].length<=155, item.id+' / '+id);
     }
     assert.ok(ids(item.id).every(Boolean));
+  }
+});
+
+test('all eight doorway combinations reserve the aisle and a single wall for the three exhibits',()=>{
+  for(let mask=0;mask<8;mask++){
+    const doors=[1,2,4].map(bit=>Boolean(mask&bit));
+    const row=exhibitRow(doors,[true,false,true]);
+    assert.deepEqual(row.map(m=>m.bubble),[true,false,true]);
+    const wall=row[0].x;
+    assert.equal(wall<0,!doors[1]);
+    if(doors[1]&&doors[2])assert(wall>7);
+    for(const [i,m] of row.entries()){
+      assert.equal(m.x,wall);
+      assert(Math.sign(Math.sin(m.yaw))===-Math.sign(wall));
+      assert(Math.abs(wall)-m.radius>4.2);
+      if(i)assert(Math.abs(m.z-row[i-1].z)>m.radius+row[i-1].radius+.08);
+      if(wall<0)assert(m.z-m.radius>2 && m.z+m.radius<5.6);
+      if(wall>0&&wall<7)assert(m.z-m.radius>3.9 && m.z+m.radius<6.64);
+    }
+  }
+});
+
+test('the cinema fits beside the active portal and the board keeps its calibrated bench',()=>{
+  for(const door of [false,true])for(const museum of [false,true]){
+    const {web,span,identity,board}=studioWall(door,museum);
+    const [x,y]=web.position;
+    assert(web.width+.35<span && y-web.width*9/32>.7);
+    assert(Math.abs(x+span/2-identity.x+identity.width/2)<1e-6);
+    if(door)assert(x-span/2>=-1.05);
+    assert.deepEqual(board.position,[-3.995,1.65,-5.62]);
+    assert.equal(board.width,2.64);
   }
 });

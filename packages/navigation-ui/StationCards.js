@@ -45,7 +45,7 @@ function monitorCards(ctx,meet,profile,slots=[]){
   const video=slots.find(item=>item?.tool==='web');
   const studio=profile?.studioWall;
   return [
-    {title:video?.title||'Monitor de vídeo',position:studio?[-2.48,.43,-6.82]:[.06,2.71,-6.98],range:studio?4.3:3.35,
+    {title:video?.title||'Monitor de vídeo',position:studio?[studio.web.position[0]-studio.web.width*.26,studio.web.position[1]-studio.web.width*9/32-.38,-6.82]:[.06,2.71,-6.98],range:studio?4.3:3.35,
       ...(studio?{folded:true,width:.78,foldedWidth:1.05}:{}),
       text:profile?.guide?.web||'Selecciona el monitor para reproducir el vídeo. Usa los controles del reproductor para pausar o avanzar.',
       enabled:()=>!!panel(ctx,'browser','web'),label:'Usar monitor',run:()=>use(ctx,'web')},
@@ -67,14 +67,14 @@ export function stationCards(ctx,profile,slots,mounts,activate,meet,welcome,targ
     ...(profile.studioWall?{folded:true,width:.84,foldedWidth:.94}:{}),range:3.55,label:'Dibujar',run:()=>use(ctx,'board'),
     enabled:()=>workshop(ctx)?.sketchEnabled&&!!panel(ctx,'board','board')});
   const measure=slots.find(item=>item?.tool==='measure');
-  if(measure)cards.push({title:measure.title,text:profile.guide[measure.id],position:[-3.78,1.7,-3.24],
+  if(measure&&!profile.studioWall)cards.push({title:measure.title,text:profile.guide[measure.id],position:[-3.78,1.7,-3.24],
     range:2.45,label:'Medir',run:()=>activate(measure.id),enabled:()=>!!workshop(ctx)?.meterEnabled});
   if(profile.studioWall)cards.push({title:'Usar el metro',position:[-3.86,1.64,-3.62],
-    text:'Toma el metro de la mesa. Marca dos esquinas de una pieza y compara la distancia con la regla de 100 cm.',
+    text:profile.guide?.[measure?.id]||'Toma el metro de la mesa. Marca dos esquinas de una pieza y compara la distancia con la regla de 100 cm.',
     range:2.85,width:.88,label:'Medir',folded:true,foldedWidth:.92,
-    run:()=>workshop(ctx).setMode('distance'),enabled:()=>!!workshop(ctx)?.meterEnabled && !!panel(ctx,'board','board')?.bench});
+    run:()=>measure?activate(measure.id):workshop(ctx).setMode('distance'),enabled:()=>!!workshop(ctx)?.meterEnabled && !!panel(ctx,'board','board')?.bench});
   if(profile.museum)return cards;
-  mounts.forEach(([x,,z,bubble],i)=>{
+  mounts.forEach(({x,z,bubble},i)=>{
     if(bubble)return;
     const slot=targets[i];
     const exhibit=profile.exhibits?.[i] || (slot && [slot.title,slot.guide]);
@@ -82,7 +82,7 @@ export function stationCards(ctx,profile,slots,mounts,activate,meet,welcome,targ
     const [title,text]=exhibit;
     const label=slot?({board:'Dibujar',measure:'Medir',web:'Usar monitor'}[slot.tool]||'Entrar'):'';
     const run=slot?()=>activate(slot.id):undefined;
-    cards.push({title,text,enabled:()=>!ctx.lobbyMeeting?.expanded,position:[x,2.16,z],range:3.15,width:1,label,run,folded:!!profile.models});
+    cards.push({title,text,enabled:()=>!ctx.lobbyMeeting?.expanded,position:[x,2.16,z],range:2.6,width:1,label,run,folded:true,foldedWidth:.88});
   });
   return cards;
 }

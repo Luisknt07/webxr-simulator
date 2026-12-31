@@ -94,21 +94,25 @@ function studioWalls(surface,layout,accent){
     g.save();g.textAlign='center';g.shadowColor='#25170d';g.shadowBlur=9;g.shadowOffsetY=4;
     type(g,text,x,y,size,width,'#fff7e6',700);g.restore();
   };
-  const video=texture(1280,1024,g=>{
-    timber(g,1280,1024,24);
-    const x=640,y=1024-web.position[1]*1024/4.28;
-    const w=web.width*1280/5.52,h=web.width*9/16*1024/4.28;
+  const pixels=Math.round(layout.span*1024/4.28);
+  const video=texture(pixels,1024,g=>{
+    timber(g,pixels,1024,24);
+    const x=pixels/2,y=1024-web.position[1]*1024/4.28;
+    const w=web.width*pixels/layout.span,h=web.width*9/16*1024/4.28;
     g.save();g.shadowColor='#110d09';g.shadowBlur=40;g.shadowOffsetY=14;
     spatial.round(g,x-w/2-27,y-h/2-27,w+54,h+54,45,'#161d26');
     g.restore();
     spatial.round(g,x-w/2-17,y-h/2-17,w+34,h+34,38,accent);
     spatial.round(g,x-w/2-13,y-h/2-13,w+26,h+26,35,'#0d1925');
-    title(g,676,132,'Sala de vídeo',806,78);
-    g.fillStyle=accent;g.fill(new Path2D('M316 98L316 170L373 134Z'));
-    g.fillStyle='#1b232c';g.fillRect(0,989,1280,35);
-    g.fillStyle='#ffdfaf';g.fillRect(0,985,1280,4);
+    g.save();g.translate(x,Math.round((y-h/2)/2));
+    const scale=Math.min(1,pixels/788);g.scale(scale,scale);
+    title(g,36,0,'Sala de vídeo',570,78);
+    g.fillStyle=accent;g.fill(new Path2D('M-304 -34V38L-247 2Z'));
+    g.restore();
+    g.fillStyle='#1b232c';g.fillRect(0,989,pixels,35);
+    g.fillStyle='#ffdfaf';g.fillRect(0,985,pixels,4);
   });
-  surface('Marco · sala de vídeo',video,5.52,4.28,-1.37,2.14,-7.082);
+  surface('Marco · sala de vídeo',video,layout.span,4.28,web.position[0],2.14,-7.082);
   const wall=texture(1100,1024,g=>{
     timber(g,1100,1024,24);
     const bx=(7.18+board.position[2])*1100/4.60;
@@ -138,13 +142,20 @@ function studioWalls(surface,layout,accent){
   surface('Taller · pizarra y medición',wall,4.60,4.28,-4.075,2.14,-4.88,Math.PI/2);
 }
 
-export function dressHall(root,profile,assets,face,mounts,publicView,model){
-  const {accent}=profile;
-  function surface(name,map,w,h,x,y,z,yaw=0,r=0){
+function wallSurface(root){
+  return function surface(name,map,w,h,x,y,z,yaw=0,r=0){
     const mesh=new THREE.Mesh(r?spatial.geometry(w,h,r):new THREE.PlaneBufferGeometry(w,h),
       r?spatial.material(map,{depthWrite:true,alphaTest:.1}):new THREE.MeshBasicMaterial({map,toneMapped:false}));
     mesh.name=name;mesh.position.set(x,y,z);mesh.rotation.y=yaw;root.add(mesh);return mesh;
-  }
+  };
+}
+
+export function dressStudio(root,profile){
+  studioWalls(wallSurface(root),profile.studioWall,profile.accent);
+}
+
+export function dressHall(root,profile,assets,face,mounts,publicView,model){
+  const {accent}=profile,surface=wallSurface(root);
   // The monitor and the whiteboard remain usable on the left of the logo.
   const inset=profile.id==='artes'||profile.id==='turismo'||!!profile.gallery?.side.length;
   const photo=profile.mural || (profile.id==='industria'
@@ -159,9 +170,10 @@ export function dressHall(root,profile,assets,face,mounts,publicView,model){
     map.encoding=THREE.sRGBEncoding;map.anisotropy=4;
     return surface('Mural · '+profile.heading,map,w,h,x,y,z,yaw);
   }
-  surface('Identidad · '+profile.id,signature(profile,inset),6.42,4.28,4.60,2.14,-7.13);
-  if(inset)print(5.55,1.66,4.60,1.743,-7.115,0);
-  if(profile.studioWall)studioWalls(surface,profile.studioWall,accent);
+  const {x,width}=profile.studioWall.identity;
+  surface('Identidad · '+profile.id,signature(profile,inset),width,4.28,x,2.14,-7.13);
+  if(inset)print(width*.865,1.66,x,1.743,-7.115,0);
+  dressStudio(root,profile);
   const west=Math.PI/2;
   // The ticker chassis and bird are baked into Hello. Wrap the whole recess.
   surface('Punto de encuentro',texture(768,960,g=>timber(g,768,960,17)),3.33,4.16,-5.04,2.08,-.85,west);
@@ -202,7 +214,21 @@ export function dressHall(root,profile,assets,face,mounts,publicView,model){
 
 // Close an unused recess across the baked frame and the previous pictogram.
 // Share one veneer texture between all closed recesses in the same room.
-export function sealRecess(root,index,veneer,gallery){
+export function sealRecess(root,index,veneer,gallery,row){
+  if(row){
+    // Back the whole alcove up to the window sill. Leave the area above
+    // each model free for its interactive label.
+    const map=texture(1536,768,g=>{
+      timber(g,1536,768,22);
+      g.fillStyle='#1a2532';g.fillRect(0,732,1536,36);
+      g.fillStyle='#ffdca3';g.fillRect(0,728,1536,4);
+    });
+    const wall=new THREE.Mesh(new THREE.BoxBufferGeometry(5.16,2.71,.14),new THREE.MeshBasicMaterial({map,toneMapped:false}));
+    wall.position.set(-5.65,1.355,row[1].z);wall.rotation.y=Math.PI/2;
+    wall.name='Revestimiento de pared';
+    root.add(wall);
+    return veneer;
+  }
   const [x,z,yaw]=[[-2.14,-7.118,0],[-5.58,3.2,Math.PI/2],[4.83,6.61,Math.PI]][index];
   const wayfinding=gallery?.wideRear && (index===0?gallery.side.length:gallery.rear.length);
   const map=wayfinding?texture(768,1152,g=>{

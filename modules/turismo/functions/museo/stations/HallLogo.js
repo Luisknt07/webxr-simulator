@@ -12,17 +12,20 @@ class HallWallMaterial extends THREE.MeshBasicMaterial {
   constructor() {
     super();
     this.hideLogoShadow = {value: false};
+    this.hidePostShadows = {value: false};
   }
 
   copy(source) {
     super.copy(source);
     if (source.hideLogoShadow) this.hideLogoShadow = source.hideLogoShadow;
+    if (source.hidePostShadows) this.hidePostShadows = source.hidePostShadows;
     return this;
   }
 
   onBeforeCompile(shader) {
     shader.uniforms.hideLogoShadow = this.hideLogoShadow;
-    shader.fragmentShader = 'uniform bool hideLogoShadow;\n' + shader.fragmentShader.replace('#include <map_fragment>', `
+    shader.uniforms.hidePostShadows = this.hidePostShadows;
+    shader.fragmentShader = 'uniform bool hideLogoShadow, hidePostShadows;\n' + shader.fragmentShader.replace('#include <map_fragment>', `
       #ifdef USE_MAP
         vec4 texelColor = texture2D(map, vUv);
         const vec2 low = vec2(0.023, 0.727);
@@ -38,6 +41,37 @@ class HallWallMaterial extends THREE.MeshBasicMaterial {
             t.y
           );
           texelColor = clamp(across + down - corners, 0.0, 1.0);
+        }
+        // The three contact shadows are in the floor island of the original
+        // lightmap. Sample along its U axis to retain the edge of the skylight.
+        if (hidePostShadows && vUv.x > .37 && vUv.x < .51) {
+          vec2 center = vUv.x > .46 ? vec2(.4908,.7705) :
+            (vUv.x > .414 ? vec2(.4351,.6940) : vec2(.3915,.7847));
+          float d = length(vUv-center);
+          if (d < .010) {
+            vec2 edge = vec2(center.x, vUv.y);
+            vec2 stepU = vec2(.011, 0.);
+            vec4 clean = mix(texture2D(map, edge-stepU), texture2D(map, edge+stepU),
+              .5+.5*(vUv.x-center.x)/stepU.x);
+            texelColor = mix(clean, texelColor, smoothstep(.006,.010,d));
+          }
+        }
+        // Remove the baked contact line under the former U-shaped mural
+        // edging. Coordinates are texels in the 2048 px hall atlas.
+        if (hidePostShadows && vUv.x > .176 && vUv.x < .254) {
+          vec2 p = vUv * 2048.0;
+          float side = p.y < 1371.0 ? 1079.0 : 1664.0;
+          float edgeDist = abs(p.y - side);
+          if (p.x > 362.0 && p.x < 518.0 && p.y > 1072.0 && p.y < 1671.0) {
+            if (abs(p.x - 511.3) < 6.0) {
+              float y = edgeDist < 6.0 ? side + 7.0 : p.y;
+              texelColor = mix(texture2D(map, vec2(505.3,y)/2048.0),
+                texture2D(map, vec2(517.3,y)/2048.0), (p.x-505.3)/12.0);
+            } else if (edgeDist < 6.0 && p.x < 511.3) {
+              texelColor = mix(texture2D(map, vec2(p.x,side-6.0)/2048.0),
+                texture2D(map, vec2(p.x,side+6.0)/2048.0), (p.y-side+6.0)/12.0);
+            }
+          }
         }
         diffuseColor *= mapTexelToLinear(texelColor);
       #endif

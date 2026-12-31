@@ -18,18 +18,19 @@ export function solid(root,name,x,z,width,height,depth=0,yaw=0){
 
 // The old white posts are part of the indexed hall, including their collision
 // triangles. Keep the source intact for the editor and the classic gallery.
-export function removableStands(hall,mounts){
+const posts=[[-.513,-.97],[1.697,-2.58],[2.107,.291]];
+export function removeOriginalStands(hall){
   const changes=[];
   hall.traverse(mesh=>{
     if(mesh.isMesh&&['hall','lightpanels'].includes(mesh.name)&&mesh.geometry.index){
-      const change=stripPosts(hall,mesh,mounts);
+      const change=stripPosts(hall,mesh);
       if(change)changes.push(change);
     }
   });
-  return (clear,dispose)=>changes.forEach(change=>change(clear,dispose));
+  return ()=>changes.forEach(restore=>restore());
 }
 
-function stripPosts(hall,mesh,mounts){
+function stripPosts(hall,mesh){
   mesh.updateWorldMatrix(true,false);
   const local=new THREE.Matrix4().getInverse(hall.matrixWorld).multiply(mesh.matrixWorld);
   const point=new THREE.Vector3(),source=mesh.geometry,pos=source.attributes.position;
@@ -37,7 +38,12 @@ function stripPosts(hall,mesh,mounts){
   for(let i=0;i<pos.count;i++){
     point.fromBufferAttribute(pos,i).applyMatrix4(local);
     if(point.y<-.025||point.y>1.25)continue;
-    tags[i]=1+mounts.findIndex(([x,,z],j)=>Math.hypot(point.x-x,point.z-z)<(j===1?.64:.24));
+    // The short raised outline of the old mural crosses the new side row.
+    if(point.y<.021 && point.z>4.34 && point.z<6.39 && point.x> -5.38 && point.x<2.94){
+      tags[i]=4;
+      continue;
+    }
+    tags[i]=1+posts.findIndex(([x,z],j)=>Math.hypot(point.x-x,point.z-z)<(j===1?.64:.24));
   }
   const indices=source.index.array,keep=[];
   for(let i=0;i<indices.length;i+=3){
@@ -48,8 +54,12 @@ function stripPosts(hall,mesh,mounts){
   if(keep.length===indices.length)return;
   const bare=source.clone();
   bare.setIndex(keep);
-  return (clear,dispose=false)=>{
-    mesh.geometry=clear?bare:source;
-    if(dispose)bare.dispose();
+  const shadows=mesh.material.hidePostShadows;
+  if(shadows)shadows.value=true;
+  mesh.geometry=bare;
+  return ()=>{
+    if(shadows)shadows.value=false;
+    mesh.geometry=source;
+    bare.dispose();
   };
 }

@@ -52,7 +52,7 @@ export function mountHallModules(browser,options){
   },{signal});
 
   let profile,activity,busy=false,featuresKey;
-  const portals=mountLobbyPortals(ctx,visit,options.openRooms,true);
+  const portals=mountLobbyPortals(ctx,visit,options.openRooms,true,options.placeStations);
   const features=()=>({...ctx.sceneFeatures,modules:ctx.installedModules,sketch:w.sketchEnabled,meter:w.meterEnabled});
   let project=ctx.libraryProject;
   const defaultProject=p=>ctx.defaultLobby?.(p);
@@ -113,7 +113,6 @@ export function mountHallModules(browser,options){
     const stop=museum?.id;
     museum?.dispose();museum=null;
     const hall=egypt()?egyptHall(visits()):null;
-    options.placeStations(hall?.profile.studioWall);
     if(profile?.id==='turismo' && project?.id==='museo' && museumRooms().length)startMuseum(stop);
     else if(hall){
       portals.set(hall.profile,hall.slots);
@@ -138,6 +137,7 @@ export function mountHallModules(browser,options){
       }).dataset.projects=profile.id;
       if(!empty&&!museum){
         button(menu,'Guía de estaciones',guide).dataset.guide='reception';
+        if(portals.exhibits)button(menu,'Ver expositores',showExhibits).dataset.guide='exhibits';
         button(menu,'Mesa de trabajo',table).dataset.guide='table';
       }
       const tool=profile.id==='turismo'?'scanner':profile.id==='industria'?'game':null;
@@ -279,6 +279,19 @@ export function mountHallModules(browser,options){
       ctx.lobbyMeeting?.sit();
     });
   }
+  function showExhibits(){
+    return run(async()=>{
+      if(!portals.exhibits)return;
+      if(ctx.lobbyMeeting?.seat)ctx.lobbyMeeting.leave();
+      reset();
+      // Fit the whole row in portrait as well as landscape. XR visitors
+      // start within pointing distance and can turn their heads to explore.
+      const {fov,aspect}=ctx.camera;
+      const fit=2/(Math.tan(fov*Math.PI/360)*aspect);
+      const distance=ctx.vrMode?2.5:Math.min(6.6,Math.max(2.55,fit+.55));
+      await go(0,{...portals.exhibits,distance});
+    });
+  }
   function guide(){
     return run(async()=>{
       reset();
@@ -325,7 +338,8 @@ export function mountHallModules(browser,options){
       if(museum)return museum.xrRows();
       if(ctx.lobbyMeeting?.seat)return [['table','Levantarme',table],['meet','Sala grupal',options.openRooms]];
       if(profile && (ctx.room||activity||ctx.workshopToolActive))return [['lobby','Volver a '+profile.title,()=>select(profile.id)]];
-      return [...(profile&&!empty?[['reception','Guía de estaciones',guide],['table','Mesa de trabajo',table]]:[]),
+      return [...(profile&&!empty?[['reception','Guía de estaciones',guide],
+        ...(portals.exhibits?[['exhibits','Ver expositores',showExhibits]]:[]),['table','Mesa de trabajo',table]]:[]),
         ...entries().filter(item=>!item.screenOnly).map(item=>['activity-'+item.id,item.title,()=>visit(item.id)]),
         ...profiles().filter(p=>p!==profile).map(p=>['module-'+p.id,p.name,()=>select(p.id)]),
         ...(!local && profile && profiles().some(row=>row.id==='turismo')?[['module-hall','Sala principal',()=>select()]]:[])];

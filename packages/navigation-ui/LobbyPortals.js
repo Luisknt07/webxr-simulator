@@ -3,16 +3,17 @@ import {stationCards,originalGuide} from './StationCards.js';
 import {floatingGuide} from './FloatingGuide.js';
 import * as THREE from 'three';
 import bindDesktopPanelPointer from '../render-three/src/DesktopPanelPointer.cjs';
-import {caption,dressHall,jamb,portalSkin,sealRecess} from './LobbySigns.js';
+import {caption,dressHall,dressStudio,jamb,portalSkin,sealRecess} from './LobbySigns.js';
 import {lobbyGallery,rearWall} from './LobbyGallery.js';
-import {removableStands} from './LobbyBodies.js';
+import {removeOriginalStands} from './LobbyBodies.js';
+import {exhibitRow,studioWall} from './LobbyLayout.js';
 import {lobbyMeeting} from './LobbyMeeting.js';
 import {lobbyConsole} from './LobbyConsole.js';
 import spatial from '../render-three/src/SpatialPanel.cjs';
 
-// Reuse the three original pedestals, the shader spheres and the real doors.
+// Reuse the shader spheres and the real doors on the modular hall layout.
 // Never mutate project behaviours or transfer ownership of catalogue textures.
-export function mountLobbyPortals(ctx,activate,meet,publicView=false){
+export function mountLobbyPortals(ctx,activate,meet,publicView=false,placeStations){
   const hall=ctx.editorRoots.hall,ray=ctx.raycontrol,root=new THREE.Group();
   root.name='Estaciones del módulo';
   root.userData.editorRuntimeHelper=root.userData.editorNonCollidable=true;
@@ -24,7 +25,7 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
   hall.add(root);
   const planes=[],labels=[],restore=[],owned=[],suspended=new Set();
   const name='module-portals',keys=new Map();
-  let profile=null,enabled=false,guide,sign,hints,meeting;
+  let profile=null,enabled=false,guide,sign,hints,meeting,exhibits;
   function bind(mesh,id){
     planes.push(mesh);keys.set(mesh,id);
   }
@@ -34,11 +35,11 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
     keys.delete(mesh);
   }
   function addLabel(item,i,mount){
-    const [x,,z]=mount;
+    const {x,z,radius,yaw}=mount;
     const index=profile.gallery?profile.gallery.order.indexOf(item.id):i;
     const label=new THREE.Mesh(spatial.geometry(.775,.179,.038),
       spatial.material(caption(item.title,index,profile.accent),{depthWrite:true,alphaTest:.1}));
-    label.userData.mount={x,z,r:i===1?.68:.42};
+    label.userData.mount={x,z,yaw,r:radius+.06};
     label.name='Destino · '+item.title;
     root.add(label);labels.push(label);bind(label,item.id);
   }
@@ -77,7 +78,7 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
     hints?.dispose();hints=null;
     if(meeting){meeting.dispose();meeting=null;delete ctx.lobbyMeeting;}
     for(const undo of restore.splice(0).reverse())undo();
-    planes.length=labels.length=0;keys.clear();guide=sign=null;
+    planes.length=labels.length=0;keys.clear();guide=sign=exhibits=null;
     const maps=new Set(owned.splice(0));
     for(const child of [...root.children]){
       root.remove(child);child.geometry.dispose();
@@ -87,8 +88,13 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
     for(const map of maps)map.dispose();
     ctx.collisionWorld?.invalidate();
   }
-  function set(next,slots,empty=false,extra=[]){
-    clear();profile=next;
+  function set(source,slots,empty=false,extra=[]){
+    clear();
+    const layout=source&&!empty?portalLayout(slots,extra):null;
+    const wall=layout&&(!source.museum||source.reception)?studioWall(layout.doors[0],source.museum):null;
+    placeStations?.(wall);
+    const next=wall?{...source,studioWall:wall}:source;
+    profile=next;
     if(!next){
       if(!empty)hints=originalGuide(ctx,hall,meet);
       return;
@@ -110,8 +116,7 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
       }
       return;
     }
-    const layout=portalLayout(slots,extra);
-    const mounts=[[-.513,1.48,-.97],[1.697,1.48,-2.58],[2.107,1.48,.291]].map((point,i)=>[...point,!!layout.bubbles[i]]);
+    const mounts=exhibitRow(layout.doors,layout.bubbles);
     const targets=next.models||slots.map((slot,i)=>!layout.bubbles[i] &&
       (layout.doors[i]===slot || ['board','measure','web'].includes(slot?.tool)) ? slot : undefined);
     const model={targets,bind(mesh,i){
@@ -122,14 +127,18 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
     }};
     const defaults=slots.every((item,i)=>item?.id===next.stations[i]);
     const welcome=defaults?next.welcome:'Consulta el atril para conocer las actividades disponibles. Acércate a cada estación para leer su explicación.';
+    if(next.museum && wall)dressStudio(root,next);
     if(!next.museum){
+      if(!next.models||targets.some(Boolean)){
+        const {x,z,yaw}=mounts[1];
+        exhibits={id:'exhibits',position:[x,1.32,z],yaw};
+      }
       guide=lobbyConsole(root,next,slots);
       sign=dressHall(root,next,ctx.assets,guide.face,mounts,publicView,model);
-      const stands=removableStands(hall,mounts);
-      restore.push(()=>stands(false,true));
+      restore.push(removeOriginalStands(hall));
+      ctx.collisionWorld?.invalidate();
       const center=root.children.filter(m=>m.userData.lobbyCenter);
       meeting=ctx.lobbyMeeting=lobbyMeeting(ctx,root,bind,meet,next.accent,detach,clear=>{
-        stands(clear);
         for(const mesh of center)mesh.visible=!clear;
       });
       if(meet){planes.push(sign);keys.set(sign,'meet');}
@@ -155,7 +164,7 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
       if(!door)return;
       const item=layout.doors[i];
       if(!item){
-        if(!(i===0 && next.studioWall || i===2 && next.gallery?.wideRear))veneer=sealRecess(root,i,veneer,next.gallery);
+        if(!(i===0 && next.studioWall || i===2 && next.gallery?.wideRear))veneer=sealRecess(root,i,veneer,next.gallery,!next.museum&&i===1?mounts:null);
         const before=door.visible;
         door.visible=false;
         restore.push(()=>door.visible=before);
@@ -171,8 +180,8 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
     layout.bubbles.forEach((item,i)=>{
       const ball=balls[[1,2,0][i]];
       if(!item||!ball)return;
-      const [x,y,z]=mounts[i],map=portalSkin(ctx,next,i);
-      cards.push({...destination(item),enabled:()=>!meeting?.expanded,position:[x,2.32,z],range:3.35});
+      const {x,y,z}=mounts[i],map=portalSkin(ctx,next,i);
+      cards.push({...destination(item),enabled:()=>!meeting?.expanded,position:[x,2.18,z],range:2.6,folded:true,width:.92,foldedWidth:.86});
       if(map)ball.material.uniforms.tex.value=map;
       if(!['artes','turismo'].includes(next.id))owned.push(map);
       ball.name='Portal · '+item.title;
@@ -228,15 +237,14 @@ export function mountLobbyPortals(ctx,activate,meet,publicView=false){
     for(const label of labels){
       label.visible=enabled && !meeting?.expanded;
       if(enabled){
-        const {x,z,r}=label.userData.mount;
-        const yaw=Math.atan2(camera.x-x,camera.z-z);
+        const {x,z,r,yaw}=label.userData.mount;
         label.rotation.set(-.25,yaw,0,'YXZ');
         label.position.set(x+Math.sin(yaw)*r,.81,z+Math.cos(yaw)*r);
       }
     }
   }
-  return {set,show,destination:mesh=>keys.get(mesh),dispose(){
-    clear();profile=null;show(false);
+  return {set,show,get exhibits(){return meeting?.expanded?null:exhibits;},destination:mesh=>keys.get(mesh),dispose(){
+    clear();profile=null;placeStations?.(null);show(false);
     delete ctx.lobbyOccluders;unbind?.();root.parent?.remove(root);delete ray.states[name];
   }};
 }

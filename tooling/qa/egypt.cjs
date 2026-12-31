@@ -290,12 +290,13 @@ async function checkGallery({b,wait,inside,control,click,size}){
     const c=smartTwinViewer.context,world=c.collisionWorld,eye=c.camera.position.clone();
     const options={radius:.25,height:1.65,eyeHeight:1.65};
     const free=(x,z)=>world.canOccupyCapsule(eye.set(x,1.67,z),options);
-    const stop=world.moveWalkingCapsule(eye.set(2.107,1.67,1.9),eye.clone().set(2.107,1.67,-.21),options);
-    return {stand:free(2.107,.291),rim:free(1.22,-2.58),sofa:free(4.02,-6.48),
-      desk:free(-2.42,-.85),chair:free(-3.02,.21),aisle:free(.75,1.92),stop:stop.z};
+    const stop=world.moveWalkingCapsule(eye.set(-3.1,1.67,3.84),eye.clone().set(-5.32,1.67,3.84),options);
+    return {stand:free(-4.86,5.11),rim:free(-4.4,3.84),sofa:free(4.02,-6.48),
+      center:free(2.107,.291)&&free(1.697,-2.58)&&free(-.513,-.97),
+      desk:free(-2.42,-.85),chair:free(-3.02,.21),aisle:free(.75,1.92),stop:stop.x};
   });
   console.log('Colisiones',collisions);
-  assert(collisions.aisle&&collisions.stop>.89);
+  assert(collisions.center&&collisions.aisle&&collisions.stop> -4.15&&collisions.stop< -3.8);
   for(const part of ['stand','rim','sofa','desk','chair'])assert.equal(collisions[part],false,part);
   const seated='smartTwinViewer.context.lobbyMeeting.seat';
   const tablet=async()=>click(await b.call(()=>{
@@ -423,8 +424,8 @@ async function checkGallery({b,wait,inside,control,click,size}){
   await pose(-2.8,2.92,Math.PI/2,'acceso-oeste');
   await pose(3.65,4.15,-2.6,'acceso-sur');
   await enter('piramide');
-  for(const [id,x,z] of [['piramide',-.513,-.97],['abu-simbel',1.697,-2.58],['menna',2.107,.291]]){
-    await pose(x,z+1.8,0,'modelo-'+id);
+  for(const [id,z] of [['piramide',5.11],['abu-simbel',3.84],['menna',2.57]]){
+    await pose(-3.06,z,Math.PI/2,'modelo-'+id);
     await enter(id,true);
   }
   await size(true);
@@ -448,7 +449,7 @@ async function checkGallery({b,wait,inside,control,click,size}){
     const width=id=>Math.round(240*nodes.get('surface:'+id).node.getWorldScale(c.camera.position.clone()).x);
     return [width('browser:custom-museum-web'),width('board:custom-museum-board'),
       !!c.editorRoots.hall.getObjectByName('Pavimento · monumentos')];
-  }),[212,240,false]);
+  }),[418,264,false]);
   assert.equal(await b.evaluate('smartTwinViewer.getStats().frameErrors'),0);
 }
 if(require.main===module)run(process.argv.includes('--live')).catch(error=>{console.error(error.stack);process.exitCode=1;});

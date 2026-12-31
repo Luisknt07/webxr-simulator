@@ -42,22 +42,6 @@ export function interior(root,profile,consoleFace,mounts,model){
     s.rotation.x=-Math.PI/2;s.position.set(x,.009,z);root.add(s);
   }
   const firstCenter=root.children.length;
-  // Inlaid slate under the exhibits, level with the walkable floor.
-  const slate=document.createElement('canvas');slate.width=slate.height=768;
-  const d=slate.getContext('2d'),stone=d.createLinearGradient(0,768,768,0);
-  stone.addColorStop(0,'#354352');stone.addColorStop(.65,'#66717b');stone.addColorStop(1,'#929599');
-  d.fillStyle=stone;d.fillRect(0,0,768,768);
-  for(let i=0;i<49000;i++){
-    d.fillStyle=rand()<.5?'#36495121':'#cbd2d720';
-    d.fillRect(rand()*768,rand()*768,2,1);
-  }
-  for(const [r,color,size] of [[380,'#222735',8],[368,'#ffe3ba',3],[357,'#ffffff55',1]]){
-    d.beginPath();d.arc(384,384,r,0,Math.PI*2);d.strokeStyle=color;d.lineWidth=size;d.stroke();
-  }
-  const map=new THREE.CanvasTexture(slate);map.encoding=THREE.sRGBEncoding;map.anisotropy=4;
-  const inset=new THREE.Mesh(new THREE.CircleBufferGeometry(2.35,96),new THREE.MeshBasicMaterial({map}));
-  inset.position.set(1.29,.004,-1.08);inset.rotation.x=-Math.PI/2;
-  inset.name='Pavimento · estaciones';root.add(inset);
   // One shared limestone map. The UVs follow vertical courses on all façades.
   let limestone;
   function stoneFinish(piece){
@@ -84,8 +68,8 @@ export function interior(root,profile,consoleFace,mounts,model){
     piece.material.map=limestone;
   }
   for(const [i,mount] of mounts.entries()){
-    const [x,,z,bubble]=mount;
-    const r=i===1?.62:.36;
+    const {x,z,bubble,radius:r,yaw}=mount;
+    if(profile.models && !model.targets[i])continue;
     solid(root,'Expositor',x,z,r+.04,1.5);
     ground(x,z,r);
     round(x,z,.05,r+.03,r+.03,.098,base);
@@ -103,12 +87,17 @@ export function interior(root,profile,consoleFace,mounts,model){
     round(x,z,.984,r+.04,r+.02,.033,steel);
     round(x,z,1.008,r*.77,r*.77,.018,brass,true);
     round(x,z,1.02,r*.735,r*.735,.013,base);
-    // The three original white supports are baked into the hall mesh.
-    if(bubble || (profile.models && !model.targets[i]))continue;
+    if(bubble)continue;
     // Keep only the model's actual triangles selectable. Rays can pass
     // through open arches and between adjacent exhibits.
     const start=points.length;
-    exhibit(x,z,i);
+    exhibit(0,0,i);
+    // Face the aisle, including the fine details and the actual hit mesh.
+    const axis=new THREE.Vector3(0,1,0);
+    for(let j=start;j<points.length;j+=3){
+      v.fromArray(points,j).applyAxisAngle(axis,yaw);
+      points[j]=v.x+x;points[j+2]=v.z+z;
+    }
     if(model.targets[i]){
       const piece=buildMesh(points.splice(start),colors.splice(start));
       piece.geometry.computeBoundingBox();
@@ -118,7 +107,7 @@ export function interior(root,profile,consoleFace,mounts,model){
       model.bind(piece,i);
     }
   }
-  buildMesh(points.splice(0),colors.splice(0)).name='Bases de exposición';
+  if(points.length)buildMesh(points.splice(0),colors.splice(0)).name='Bases de exposición';
   for(const part of root.children.slice(firstCenter))part.userData.lobbyCenter=true;
   function exhibit(x,z,i){
     const oak=linear('#ce965c'),paper=linear('#f5dfaf'),orange=linear('#f68331'),navy=linear('#17688c');
@@ -286,8 +275,8 @@ export function interior(root,profile,consoleFace,mounts,model){
   // Leave a clear line of sight to the entrance guide and the whiteboard.
   foliage(7.27,-6.17,1.9);
   if(profile.museum)foliage(-4.84,6.02,1.18);
-  else foliage(1.99,-6.48,1.18);
-  // Lounge against the name wall, outside the central exhibits and side aisle.
+  else foliage(profile.studioWall?.span<4?5.94:1.99,-6.48,1.18);
+  // Lounge against the name wall, outside the side aisle.
   if(!profile.museum){
     const linen=linear('#86b2af'),velvet=linear('#33636c'),oak=linear('#dcab77');
     function sofa(x,z,yaw,seats){
@@ -350,10 +339,12 @@ export function interior(root,profile,consoleFace,mounts,model){
   // Give the slatted screens a solid edge, including the deep ticker recess.
   if(profile.studioWall){
     box(-4.15,2.14,-3.33,.13,4.28,1.50,base);
-    box(-1.37,2.14,-7.16,5.52,4.28,.14,base);
+    const {web,span}=profile.studioWall;
+    box(web.position[0],2.14,-7.16,span,4.28,.14,base);
   }
   box(-5.38,2.08,-.85,.66,4.16,3.32,base);
-  box(4.60,2.14,-7.19,6.42,4.28,.10,wood);
+  const identity=profile.studioWall?.identity||{x:4.60,width:6.42};
+  box(identity.x,2.14,-7.19,identity.width,4.28,.10,wood);
   if(profile.id!=='artes'&&!profile.museum)box(8.21,2.06,-1.71,.2,4.12,10.24,base);
   // Thin light tracks above the portal area, never at the user's eye level.
   for(const [r,y,width,color] of [[2.37,3.96,.066,steel],[2.37,3.905,.038,light],[2.18,3.96,.014,brass]]){
